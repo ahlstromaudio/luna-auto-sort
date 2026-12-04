@@ -19,7 +19,15 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
 - "Directly" was much faster than LUNA's import and still classified everything correctly through LUNA's detection.
 - Milestone 6: History 0.5 entry, manifest description, README pass, `luna-auto-sort.lunaaddon` packed. Done 2026-12-03.
 
-**Next:** the open items in "Verify in LUNA first", then "Ideas not built yet". Not built from the spec's milestone 3: "apply after a sort" (Ask/Always/Never); Apply is a button for now. `screenshot.png` shows 0.5 (made 2026-12-03 from `tests/fixtures/screenshot.js`; the command is in its first lines).
+**Since 0.5.0** (2026-12-03 to 12-04, on GitHub `main`, not yet a release): no-audio warning, track order and song sections inside folders, learning keywords from corrections, re-sorted tracks leave their old folder's group, import checks (duplicates, sample rates, "Don't import"), reference mixes. **Connor tested all of it in LUNA (2026-12-04): "works perfectly"**, so items 20 to 22 below are settled in general; their finer points stay open.
+
+**Next (planned with Connor, 2026-12-04)**, in order:
+1. **Release 0.6.0**: bump manifest and package.json, History entry, new screenshot, `ua-builder pack`, GitHub release with the `.lunaaddon`. Small, and it gives the job application a current download.
+2. **Gain staging on import** (ideas 1 and 11). Step one is a LUNA check: a Troubleshooting button that prints each file's `loudness` analysis (fact 205, untyped, `readRaw()`), run on real stems to see its fields and scale. Then: a target per category (peak or loudness), clip gain set on import and New Mix, one undo step, a before/after list, off by default.
+3. **Late arrivals placed among a folder's tracks**: a stem sorted into a folder that already has tracks goes next to its match (a late "Snare 2" after the snares), using the same order rules, without moving the tracks already there.
+4. **Apply tempo and key after a sort** (Ask / Always / Never), from the 0.5 spec; New Mix already does it.
+5. Smaller, any time: MIDI import (`.mid` through `session.importPath()`), a "Silent" folder to park empty stems.
+`screenshot.png` still shows 0.5 (made from `tests/fixtures/screenshot.js`; the command is in its first lines).
 
 ## First-time setup (Claude Code, do this before anything else)
 
