@@ -26,6 +26,11 @@
     <details id="song" class="bar">
       <summary><b>Song</b> <span id="songSummary">tempo and key from LUNA's analysis</span></summary>
       <div class="song-body">
+        <div id="songOffer" class="row offer" hidden role="status">
+          <span id="songOfferText"></span>
+          <button id="songOfferApply" class="primary">Apply</button>
+          <button id="songOfferNo">Not now</button>
+        </div>
         <div class="row">
           <span class="lbl">Tempo</span>
           <input type="number" id="songBpm" min="20" max="400" step="0.01"> BPM
@@ -115,6 +120,7 @@
       <label>Tempo and key <select id="nmSongMode"><option value="always">set them from the stems</option><option value="ask">estimate, then let me check and apply</option><option value="never">leave the template's</option></select></label>
       <label><input type="checkbox" id="nmClean"> Clean up stem names (also removes the artist and song)</label>
       <label><input type="checkbox" id="nmGroups"> Make a LUNA group for each folder that gets stems</label>
+      <label><input type="checkbox" id="nmGain"> Set clip gain on the stems (targets in Settings > Gain staging)</label>
       <label><input type="checkbox" id="nmSaveOpen"> Save the open session first</label>
       <label><input type="checkbox" id="nmSaveWhenDone"> Save the new session when done</label>
 
@@ -166,12 +172,13 @@
 
       <h3>Track order</h3>
       <label><input type="checkbox" id="orderTracks"> Put sorted tracks in order inside each folder</label>
+      <label><input type="checkbox" id="placeAmong"> Place late stems among a folder's stems (a late "Snare 2" after the snares), not after them</label>
       <textarea id="trackOrder" rows="9" spellcheck="false"></textarea>
       <div class="row"><button id="trackOrderReset">Reset to default</button><span id="trackOrderNote" class="note warn"></span></div>
       <label class="stack">Song sections, in song order
         <textarea id="sectionOrder" rows="2" spellcheck="false"></textarea></label>
       <div class="row"><button id="sectionOrderReset">Reset to default</button></div>
-      <p class="note">One line per category. A track takes the first slot (between commas) its name matches; "/" separates other names for the same slot. Tracks matching none go last, and ties go by name (Tom 2 before Tom 10). Within a slot, tracks that name a song section anywhere in the name ("Chorus Lead Vox", "Lead Vox Ch2") go in song order, after the ones that name none, so each section's parts stay together; leave the sections empty to turn that off. Only tracks a sort moves are ordered: tracks already in the folder stay where they are, and new ones go after them.</p>
+      <p class="note">One line per category. A track takes the first slot (between commas) its name matches; "/" separates other names for the same slot. Tracks matching none go last, and ties go by name (Tom 2 before Tom 10). Within a slot, tracks that name a song section anywhere in the name ("Chorus Lead Vox", "Lead Vox Ch2") go in song order, after the ones that name none, so each section's parts stay together; leave the sections empty to turn that off. Only tracks a sort moves are ordered: tracks already in the folder never move. New ones go among the folder's stems by this order, or after them with that option off; a template's own tracks without audio stay on top.</p>
 
       <h3>Groups and names</h3>
       <label><input type="checkbox" id="groupPerFolder"> After a sort, make a LUNA group for each folder that got tracks</label>
@@ -187,14 +194,27 @@
       <p class="note">Removes track numbers, bounce words (bounce, stem, export, print…), tempo like "120bpm", and on New Mix the song and artist. All-caps or all-lower names get title case; BGV, DBL, OH and the like stay in capitals. Renames are marked as yours, like LUNA's own rename, and each is its own undo step.</p>
 
       <h3>Song</h3>
+      <label>After a sort, set the session's tempo and key from the stems
+        <select id="songAfterSort"><option value="ask">Ask</option><option value="always">Always</option><option value="never">Never</option></select></label>
       <label><input type="checkbox" id="keepChords"> Keep chords from Detect key on LUNA's chord ruler</label>
-      <p class="note">Apply sets the tempo only in a session with one tempo. Clips stay where they are in time. The tempo and the key are separate undo steps.</p>
+      <p class="note">After a sort: once per session, and only until Auto Sort has set a tempo or key there. Ask opens the Song bar with what the stems say; Always sets it (running Detect key first if no stem has chords) and skips an uncertain tempo. New Mix has its own option. Apply sets the tempo only in a session with one tempo. Clips stay where they are in time. The tempo and the key are separate undo steps.</p>
 
       <h3>Import</h3>
       <label>Bring files in <select id="method"><option value="direct">directly (faster; LUNA still analyzes each file)</option><option value="luna">through LUNA's import (LUNA also labels and colors new files)</option></select></label>
       <label><input type="checkbox" id="detectConverted"> Through LUNA's import: let LUNA detect a converted file's original first, then swap in the converted track</label>
       <label>Place stems <select id="placeAt"><option value="start">at the session start</option><option value="playhead">at the playhead</option></select></label>
       <label><input type="checkbox" id="sortAfterImport"> Sort into folders after importing</label>
+
+      <h3>Gain staging</h3>
+      <label><input type="checkbox" id="gainOn"> Set clip gain on imported stems, to a target per category</label>
+      <label>Measure <select id="gainMode"><option value="loudness">loudness (LUFS, integrated)</option><option value="peak">sample peak (dBFS)</option></select></label>
+      <div id="gainTargets" class="gain-targets"></div>
+      <div class="row">
+        <label>Keep peaks under <input type="number" id="gainCeiling" min="-24" max="0" step="0.5"> dBFS</label>
+        <label>Never raise more than <input type="number" id="gainMaxBoost" min="0" max="40" step="1"> dB</label>
+        <button id="gainReset">Reset targets</button>
+      </div>
+      <p class="note">Measured by Auto Sort from each WAV or AIFF as it comes in (after a stereo conversion, or per side of a pair kept as two monos), then set after the sort, when each stem's category is known. Loudness is ITU BS.1770 (what LUFS meters show). The peak limit applies to loudness targets. Reference mixes, silent stems and files Auto Sort can't read (MP3 and the like) are left alone. One undo step; a list of every change pops up after the import. New Mix has its own switch.</p>
 
       <h3>Stereo and mono</h3>
       <p class="note">Each stereo file is checked by comparing its left, right and difference levels with −80 dBFS. True stereo is never converted.</p>

@@ -202,3 +202,59 @@ describe('direct import clips', () => {
     expect(req.data.length_follows ?? req.data[0]?.length_follows).toBe('time');
   }, 30000);
 });
+
+describe('gain staging', () => {
+  const LEVELS = {
+    '/stems/Kick.wav': wav([sine(N, 997, 0.1)]), // -20 dBFS peak, -23 LUFS
+    '/stems/Lead Vox.wav': wav([sine(N, 997, 0.5), sine(N, 997, 0.5)]), // fake stereo, summed to mono
+    '/stems/Pad.wav': wav([sine(N, 997, 0.9), sine(N, 1500, 0.9)]), // loud true stereo
+    '/stems/Gtr.L.wav': wav([sine(N, 997, 0.1)]),
+    '/stems/Gtr.R.wav': wav([new Float32Array(N)]),
+    '/stems/Rough Mix.wav': wav([sine(N, 997, 0.5), sine(N, 1500, 0.5)]),
+    '/stems/Vox FX.wav': wav([new Float32Array(N)]),
+  };
+  const readL = async (p) => LEVELS[p];
+  const T = { drums: -20, vocals: -20, synths: -22, guitars: -22, other: -22 };
+
+  it('plans a gain per track from what was imported, and sets it as one undo step', async () => {
+    const engine = new Luna.MockEngine({ holdBatchPushes: true });
+    engine.addSession('abc', { name: 'Import', tracks: [] });
+    const luna = await Luna.connect({ port_: engine.port() });
+    const session = await luna.session();
+    await session.ready();
+    await session.buses.load();
+    const items = await I.analyze(Object.keys(LEVELS), { read: readL });
+    items.find((i) => i.name === 'Gtr').action = 'split'; // two monos: each side measured alone
+    const { tracks } = await I.run(session, items, { method: 'direct', read: readL, startTick: 0 });
+    const cat = { Kick: 'drums', 'Lead Vox': 'vocals', Pad: 'synths', Gtr: 'guitars', 'Rough Mix': 'refs', 'Vox FX': 'fx' };
+    const plan = I.gainPlan(tracks, { categoryOf: (id) => cat[tracks.find((t) => t.trackId === id).item.name], targets: T });
+    const by = (name) => plan.filter((p) => p.name === name);
+    expect(by('Kick')[0]).toMatchObject({ gain: 3, limit: null }); // -23 -> -20 LUFS
+    expect(by('Lead Vox')[0].lufs).toBeCloseTo(-9.03, 1); // summed: one channel at -6 dBFS
+    expect(by('Lead Vox')[0].gain).toBeCloseTo(-11, 0);
+    expect(by('Pad')[0].gain).toBeLessThan(-10);
+    expect(by('Gtr').map((p) => p.skip ?? p.gain)).toEqual([1, 'silent']); // left -23 -> -22; right empty
+    expect(by('Rough Mix')[0].skip).toBe('reference');
+    expect(by('Vox FX')[0].skip).toBe('silent');
+
+    engine.transactions.length = 0;
+    const n = await I.applyGain(session, plan);
+    await engine.settled();
+    expect(engine.transactions).toEqual(['begin', 'commit']);
+    expect(n).toBe(4);
+    const gainOf = (id) => session.playlistFor(session.tracks.byId(id)).clips.items[0].gain.value;
+    expect(gainOf(by('Kick')[0].trackId)).toBe(3);
+    expect(gainOf(by('Gtr')[1].trackId) ?? 0).toBe(0);
+  }, 30000);
+
+  it("skips a file that couldn't be measured", () => {
+    const fake = (name, lufs, peakDb, category = 'drums') => ({ item: { name, category, action: 'keep', levels: {} }, trackId: name, side: null, _l: { lufs, peakDb } });
+    const orig = S.levelsFor;
+    S.levelsFor = (stats, action, side) => null;
+    try {
+      expect(I.gainPlan([fake('Kick', -30, -5)], { targets: T })[0].skip).toBe('unmeasured');
+    } finally {
+      S.levelsFor = orig;
+    }
+  });
+});

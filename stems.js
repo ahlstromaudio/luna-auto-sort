@@ -274,6 +274,136 @@ const StemLogic = {
     return channels;
   },
 
+  // ---- Levels (gain staging) -----------------------------------------------------------------
+
+  /**
+   * The K-weighting filter of ITU-R BS.1770 at a sample rate: two biquads, a high shelf then a
+   * high-pass, as [[b0, b1, b2, a1, a2], ...] (libebur128's formulas, so any rate works).
+   */
+  kWeighting(fs) {
+    let K = Math.tan((Math.PI * 1681.974450955533) / fs);
+    const Q1 = 0.7071752369554196;
+    const Vh = 10 ** (3.999843853973347 / 20);
+    const Vb = Vh ** 0.4996667741545416;
+    let a0 = 1 + K / Q1 + K * K;
+    const shelf = [(Vh + (Vb * K) / Q1 + K * K) / a0, (2 * (K * K - Vh)) / a0, (Vh - (Vb * K) / Q1 + K * K) / a0, (2 * (K * K - 1)) / a0, (1 - K / Q1 + K * K) / a0];
+    K = Math.tan((Math.PI * 38.13547087602444) / fs);
+    const Q2 = 0.5003270373238773;
+    a0 = 1 + K / Q2 + K * K;
+    const hp = [1, -2, 1, (2 * (K * K - 1)) / a0, (1 - K / Q2 + K * K) / a0];
+    return [shelf, hp];
+  },
+
+  /**
+   * What gain staging needs from decoded audio, measured once: per channel the K-weighted
+   * energy of each 100 ms step and the sample peak, and the same for (L+R)/2 of a stereo file
+   * (for 'sum'). levelsFor() turns it into loudness and peak for whatever gets imported.
+   */
+  levelStats(decoded) {
+    if (!decoded || !decoded.frames) return null;
+    const fs = decoded.sampleRate;
+    const step = Math.max(1, Math.round(fs * 0.1));
+    const steps = Math.ceil(decoded.frames / step);
+    const [f1, f2] = StemLogic.kWeighting(fs);
+    const chs = decoded.data;
+    const sumToo = chs.length === 2;
+    const outs = chs.map(() => ({ steps: new Float64Array(steps), peak: 0 }));
+    const sum = sumToo ? { steps: new Float64Array(steps), peak: 0 } : null;
+    const z = chs.map(() => [0, 0, 0, 0, 0, 0, 0, 0]); // x1 x2 y1 y2 (stage 1), then stage 2's
+    const y = new Float64Array(chs.length);
+    for (let i = 0; i < decoded.frames; i++) {
+      const k = (i / step) | 0;
+      for (let c = 0; c < chs.length; c++) {
+        const x = chs[c][i];
+        const a = x < 0 ? -x : x;
+        if (a > outs[c].peak) outs[c].peak = a;
+        const q = z[c];
+        const s1 = f1[0] * x + f1[1] * q[0] + f1[2] * q[1] - f1[3] * q[2] - f1[4] * q[3];
+        q[1] = q[0]; q[0] = x; q[3] = q[2]; q[2] = s1;
+        const s2 = f2[0] * s1 + f2[1] * q[4] + f2[2] * q[5] - f2[3] * q[6] - f2[4] * q[7];
+        q[5] = q[4]; q[4] = s1; q[7] = q[6]; q[6] = s2;
+        y[c] = s2;
+        outs[c].steps[k] += s2 * s2;
+      }
+      if (sumToo) {
+        const m = (y[0] + y[1]) * 0.5;
+        sum.steps[k] += m * m;
+        const r = Math.abs((chs[0][i] + chs[1][i]) * 0.5);
+        if (r > sum.peak) sum.peak = r;
+      }
+    }
+    return { sampleRate: fs, step, channels: outs, sum };
+  },
+
+  /** Stats of two mono files as one stereo item (an L/R pair). */
+  pairStats(left, right) {
+    if (!left || !right) return null;
+    return { sampleRate: left.sampleRate, step: left.step, channels: [left.channels[0], right.channels[0]], sum: null };
+  },
+
+  /**
+   * Integrated loudness (LUFS, BS.1770: 400 ms blocks every 100 ms, gated at -70 LUFS and then
+   * 10 LU under the mean) and sample peak (dBFS) of what an action brings in. `side` picks one
+   * channel of a pair kept as two monos ('left' | 'right'). -> { lufs, peakDb } (-Infinity if
+   * silent), or null with no stats.
+   */
+  levelsFor(stats, action = 'keep', side = null) {
+    if (!stats) return null;
+    const ch = stats.channels;
+    let parts; // [[{ steps, peak }, weight], ...]
+    if (side === 'left' || (action === 'left')) parts = [[ch[0], 1]];
+    else if (side === 'right' || action === 'right') parts = [[ch[1] ?? ch[0], 1]];
+    else if (action === 'sum') parts = [[stats.sum ?? ch[0], 1]];
+    else if (action === 'stereo') parts = [[ch[0], 2]];
+    else parts = ch.map((c) => [c, 1]);
+    const n = Math.max(...parts.map(([p]) => p.steps.length));
+    const blocks = [];
+    for (let b = 0; b + 4 <= Math.max(n, 4); b++) {
+      let e = 0;
+      for (const [p, w] of parts) for (let j = b; j < b + 4; j++) e += w * (p.steps[j] ?? 0);
+      blocks.push(e / (4 * stats.step));
+    }
+    const lk = (e) => -0.691 + 10 * Math.log10(e);
+    const gated = (list, floor) => list.filter((e) => e > 0 && lk(e) > floor);
+    const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+    let pass = gated(blocks, -70);
+    let lufs = -Infinity;
+    if (pass.length) {
+      const rel = lk(mean(pass)) - 10;
+      pass = gated(pass, rel);
+      if (pass.length) lufs = lk(mean(pass));
+    }
+    const peak = Math.max(...parts.map(([p]) => p.peak));
+    return { lufs, peakDb: peak > 0 ? 20 * Math.log10(peak) : -Infinity };
+  },
+
+  /** Targets per category: LUFS for 'loudness', dBFS sample peak for 'peak'. refs: left alone. */
+  GAIN_TARGETS: {
+    loudness: { drums: -20, perc: -24, bass: -20, guitars: -22, keys: -22, synths: -22, strings: -22, vocals: -20, fx: -26, other: -22 },
+    peak: { drums: -6, perc: -10, bass: -8, guitars: -10, keys: -10, synths: -10, strings: -10, vocals: -8, fx: -12, other: -10 },
+  },
+
+  /**
+   * The clip gain that takes `levels` to `target`: by loudness (never pushing the peak over
+   * `ceiling` dBFS) or by peak. Never more than `maxBoost` up or `maxCut` down; under 0.1 dB is 0.
+   * -> { gain, limit: null | 'ceiling' | 'boost' | 'cut' }, or null when it can't be measured.
+   */
+  gainFor(levels, target, { mode = 'loudness', ceiling = -1, maxBoost = 12, maxCut = 30 } = {}) {
+    if (!levels || typeof target !== 'number') return null;
+    const level = mode === 'peak' ? levels.peakDb : levels.lufs;
+    if (!Number.isFinite(level)) return null;
+    let gain = target - level;
+    let limit = null;
+    if (mode !== 'peak' && Number.isFinite(levels.peakDb) && levels.peakDb + gain > ceiling) {
+      gain = ceiling - levels.peakDb;
+      limit = 'ceiling';
+    }
+    if (gain > maxBoost) { gain = maxBoost; limit = 'boost'; }
+    if (gain < -maxCut) { gain = -maxCut; limit = 'cut'; }
+    gain = Math.round(gain * 10) / 10;
+    return { gain: Math.abs(gain) < 0.1 ? 0 : gain, limit };
+  },
+
   // ---- Conversion ---------------------------------------------------------------------------
 
   /**

@@ -21,7 +21,9 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
 
 **Since 0.5.0** (2026-12-03 to 12-04, on GitHub `main`, not yet a release): no-audio warning, track order and song sections inside folders, learning keywords from corrections, re-sorted tracks leave their old folder's group, import checks (duplicates, sample rates, "Don't import"), reference mixes. **Connor tested all of it in LUNA (2026-12-04): "works perfectly"**, so items 20 to 22 below are settled in general; their finer points stay open.
 
-**Next (planned with Connor, 2026-12-04)**, in order:
+**Built 2026-12-04 (after the UI restyle), not yet tried in LUNA:** late arrivals among a folder's stems, tempo and key after a sort (Ask/Always/Never), gain staging on import (Auto Sort's own BS.1770 measurement, not LUNA's `loudness` analysis, so no LUNA check was needed first). See "How it works" and Verify items 23 to 25.
+
+**Next (planned with Connor, 2026-12-04)**, in order (2 to 4 now built):
 1. **Release 0.6.0**: bump manifest and package.json, History entry, new screenshot, `ua-builder pack`, GitHub release with the `.lunaaddon`. Small, and it gives the job application a current download.
 2. **Gain staging on import** (ideas 1 and 11). Step one is a LUNA check: a Troubleshooting button that prints each file's `loudness` analysis (fact 205, untyped, `readRaw()`), run on real stems to see its fields and scale. Then: a target per category (peak or loudness), clip gain set on import and New Mix, one undo step, a before/after list, off by default.
 3. **Late arrivals placed among a folder's tracks**: a stem sorted into a folder that already has tracks goes next to its match (a late "Snare 2" after the snares), using the same order rules, without moving the tracks already there.
@@ -48,7 +50,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 234 passing
+   npm test                                  # expect 249 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
@@ -142,7 +144,17 @@ A rule is `{ category?, keywords?, color?, dest }`, and every condition it sets 
 - With `colorTracks`, each moved track takes its folder's color. Before that, the sort saves the track's category (context `com.ahlstromaudio.auto_sort.tracks`, record = track id, field `category`), so it's still known after the color changes.
 - Tracks already in another folder are left alone unless the user opts in or picks a destination by hand.
 - **Track order inside folders** (2026-12-03, Settings "Track order", on by default): `apply(..., { trackOrder })` puts the tracks moved into each folder in order with `orderRows`: category (CATEGORIES order), then the slot from `TRACK_ORDER_TEXT` (one line per category, slots by comma, alternatives by "/", e.g. kick, snare, hat, tom, OH, ride, crash, room…; vocals lead, dbl, harm, bgv, oohs, adlib), then natural name order (Tom 2 before Tom 10). Keywords of 1–2 letters must be a whole word ("di" isn't "Dist"); longer ones match a word's start. Tracks already in the folder don't move; new ones go after them. Each track is its own `moveToFolder` with `after` the previous one (still one transaction), because a batch move's order in LUNA isn't documented. `settings.trackOrder` null = the built-in text, so improvements to it reach users who never edited it.
+- **Late arrivals** (2026-12-04, Settings "Place late stems among a folder's stems", `settings.placeAmong`, default on, needs Track order): `apply(..., { amongExisting, isStem, categoryOf })` → `placeAmong(kids, existing, incoming, order, sections)`. Each new track goes after the last existing **stem** that `orderCompare` puts at or before it; one that comes before them all goes just before the first stem (after the item before it, or `after: folder.id` = first in the folder, per the SDK's `MoveToFolderOptions`). With no stems there, after the last item, as before. Stems = tracks whose clips use a file (`tracker.hasFiles`, from `sourceUsage`), so a template's empty aux tracks stay on top. Existing tracks' categories: saved, else the rows'. Nothing already in the folder moves. `folderContents` returns channels, not ids.
 - **Song sections** (2026-12-04, Connor chose "part first"): within a slot, `sectionOf(name, parseSectionOrder(SECTION_ORDER_TEXT))` finds a section anywhere in the name as whole words (intro, verse/vs/v, pre chorus/pre/pc, chorus/hook/ch, post chorus, bridge, breakdown, outro/tag), earliest match first, then the longer one ("Pre Chorus" beats "Chorus"), with the number after it ("V2", "Chorus 2"). Order: tracks naming no section, then sections in song order, then their numbers, then the name. So all leads (verse, pre, chorus…) come before all doubles. Settings "Song sections" (`settings.sectionOrder`, null = built-in, empty = off).
+
+**Tempo and key after a sort** (2026-12-04, spec 3.3; Settings > Song "After a sort…", `settings.songAfterSort` 'ask' default | 'always' | 'never'): `sortNow` queues `songAfterSort()` when it moved tracks (not New Mix's sort, which passes `song: false`). Once per session per window (`songAsked`), and never once the session has a saved song (`SongSession.remembered`). `SongLogic.offerAfterSort({ tempo, key, now, applied })` decides what to offer: a certain tempo in a single-tempo session that differs from now, a key the session lacks. Ask: the `#songOffer` row at the top of the opened Song bar, Apply sets only what was offered (`applySong({ tempo, key })`). Always: `newMixSong('always')` (Detect key if no chords). Probe note: Apply in `tests/fixtures/screenshot.js` fails "insert_clip: no clip to copy" (the mock's shared `take1` clip uids), as the Song bar's own Apply does there.
+
+**Gain staging** (2026-12-04, ideas 1 and 11; Settings > Gain staging, `settings.gain` = `{ enabled: false, mode: 'loudness'|'peak', targets: { loudness: {}, peak: {} } (user's changes over `StemLogic.GAIN_TARGETS`), ceiling: -1, maxBoost: 12 }`; New Mix option `gain`, off):
+- Measured by Auto Sort, not LUNA: `StemLogic.levelStats(decoded)` in `analyze` (one pass: K-weighting biquads from libebur128's formulas for any rate, K-weighted energy per 100 ms step per channel and for (L+R)/2, sample peaks). Items carry `levels` (`pairStats` for pairs). `levelsFor(stats, action, side)` gives `{ lufs, peakDb }` for what is imported (keep, sum, left, right, stereo = mono ×2, merge, one side of a split pair): 400 ms blocks every 100 ms, gates −70 LUFS and −10 LU. Tests: a full-scale 997 Hz sine in one channel = −3.01 LUFS at 44.1/48/96 kHz.
+- `gainFor(levels, target, { mode, ceiling, maxBoost, maxCut: 30 })`: loudness never puts the peak over the ceiling; limits reported (`ceiling`/`boost`/`cut`); under 0.1 dB is 0.
+- `run()` tracks now carry `side` for a pair kept as two monos. `StemImport.gainPlan(tracks, { categoryOf, mode, targets, ceiling, maxBoost })` skips `refs`, silent and unmeasured (MP3) stems; `applyGain` sets `clip.gain` (dB, absolute) on every audio clip of those tracks in **one transaction** ("Auto Sort: gain staging"; passes with `holdBatchPushes`).
+- Runs after the sort (categories known): `runImport` after its sort, New Mix inside its sort step (`lastImportTracks` from `importStems`). The after-import pop-up (`warnAfterImport({ silent, rateOff, gain })`) gets a before/gain/after table (`gainSection`); a gain-only pop-up has a neutral title and no "Select them" button.
+- LUNA's own `loudness` analysis (fact 205) is still unread; it could cover MP3s later.
 
 **Auto-sort** (`createDetector`):
 - A new track counts as detected when `instrumentDetermined` arrives, or the tracker says all its files are analyzed (`detected(id)`, or `added(..., { detected })`).
@@ -352,6 +364,9 @@ Use the `verify-add-on` skill. In order:
 20. Track order: does a sort put the drums in Kick, Snare, Hat, Toms, OH, Room order in real LUNA, still as one undo step? How long do 56 single-track moves take compared with the old batched move?
 21. Learning keywords: after dragging an unsorted stem into a folder in LUNA, do the Learn buttons appear on its row (the window re-renders on `folderUid` changes)? After a big sort or a New Mix, do any rows show Learn buttons the user didn't cause (late pushes, or Cmd+Z of a sort counting as moves)?
 22. Import checks and references: does LUNA's session node have a sample-rate property (Inspect, or `raw.get` of the session)? If not, the after-import rate check never shows. Does muting a new Reference folder with `mute.real.set(true)` show as muted in LUNA, and do its tracks stay silent? Are real reference file names caught, and do any stems get taken for references by mistake ("mix" and "master" are weak words)?
+23. Late arrivals: import a "Snare 2" into a session whose Drums folder already has Kick, Snare, OH: does it land right after Snare, as one undo step, with nothing else moving? Does a template's own aux track in the folder stay on top?
+24. Tempo and key after a sort: does the "The stems say…" row appear once after the first sort in a fresh session, and not again after Apply or Not now? With Always, does it set tempo and key without a prompt?
+25. Gain staging: do the clip gains land as one undo step, and does LUNA's own loudness meter on a stem read close to its target? Does `clip.gain.set` inside a transaction work in real LUNA (mock only so far)? Does a convert-swap track (LUNA route) get its gain?
 
 ## Conventions
 
@@ -372,15 +387,15 @@ Use the `verify-add-on` skill. In order:
 
 ## Ideas not built yet
 
-1. Gain staging on import (clip gain to a target peak or RMS).
+1. ~~Gain staging on import~~ Built (2026-12-04), measured by Auto Sort.
 2. ~~Warn about silent stems~~, ~~duplicates and sample rates~~ Built ("Don't import" covers skipping). Still open: a "Silent" folder to park them.
 3. ~~Name cleanup~~ Built in 0.5.
-4. ~~Track order inside folders~~ Built (one order in Settings, not per preset). Still open: place late arrivals among a folder's existing tracks instead of after them.
+4. ~~Track order inside folders~~ Built (one order in Settings, not per preset). Late arrivals among a folder's stems built 2026-12-04.
 5. ~~Missing-stem check~~ Built in 0.5 (New Mix report).
 6. ~~References into a muted reference folder~~ Built (2026-12-04).
 7. ~~Learn keywords from corrections~~ Built (2026-12-04).
 8. ~~The add-on's own instrument classifier~~ Not needed: LUNA analyzes files on the direct route too.
 9. ~~A LUNA track group per folder~~ Built in 0.5.
-10. Apply the tempo and key after a sort (Ask/Always/Never), from the 0.5 spec's milestone 3.
-11. Gain staging could use LUNA's per-file `loudness` analysis (fact 205, untyped; `readRaw()`).
+10. ~~Apply the tempo and key after a sort~~ Built (2026-12-04).
+11. LUNA's per-file `loudness` analysis (fact 205, untyped; `readRaw()`) could measure files Auto Sort can't decode (MP3).
 12. Accept MIDI files on import (`session.importPath()` imports `.mid`).

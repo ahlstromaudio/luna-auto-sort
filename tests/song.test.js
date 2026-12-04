@@ -191,3 +191,22 @@ describe('clip fixes', () => {
     expect(S.clipFixes(before, now, (s) => s * 1000)).toEqual([{ id: 'b', toTick: 2000 }]);
   });
 });
+
+describe('offerAfterSort', () => {
+  const gm = { key: { pc: 7, minor: true }, name: 'G minor' };
+  const now = { bpm: 120, tempoEvents: 1, key: { pc: 0, minor: false } };
+  it('offers a certain tempo and a key the session lacks', () => {
+    expect(S.offerAfterSort({ tempo: { bpm: 90 }, key: gm, now })).toEqual({ bpm: 90, key: gm });
+  });
+  it('leaves out an uncertain tempo, a built tempo map, and what the session already has', () => {
+    expect(S.offerAfterSort({ tempo: { bpm: 90, uncertain: true }, key: gm, now })).toEqual({ bpm: null, key: gm });
+    expect(S.offerAfterSort({ tempo: { bpm: 90 }, key: gm, now: { ...now, tempoEvents: 3 } })).toEqual({ bpm: null, key: gm });
+    expect(S.offerAfterSort({ tempo: { bpm: 120 }, key: gm, now })).toEqual({ bpm: null, key: gm });
+    expect(S.offerAfterSort({ tempo: { bpm: 120 }, key: { key: { pc: 0, minor: false } }, now })).toBeNull();
+    expect(S.offerAfterSort({ now })).toBeNull();
+  });
+  it('offers nothing once Auto Sort has applied a song to the session', () => {
+    expect(S.offerAfterSort({ tempo: { bpm: 90 }, key: gm, now, applied: { tempo: 90 } })).toBeNull();
+    expect(S.offerAfterSort({ tempo: { bpm: 90 }, key: gm, now, applied: {} })).toEqual({ bpm: 90, key: gm });
+  });
+});

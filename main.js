@@ -34,12 +34,15 @@ function loadSettings() {
     minInstrumentConfidence: 50, colorAlsoDetects: true,
     // Song (0.5)
     keepChords: false,
+    // Gain staging on import (off by default): see GAIN_DEFAULTS.
+    gain: null,
+    songAfterSort: 'ask', // after a sort: 'ask' | 'always' | 'never' (New Mix has its own)
     // New Mix (0.5)
     newMix: {},
     // Groups and names (0.5)
     groupPerFolder: false, groupAttributes: ['mix', 'edit'], cleanOnImport: false, cleanWords: '',
     // Track order inside folders. `trackOrder` null = the built-in order (AddOnLogic.TRACK_ORDER_TEXT).
-    orderTracks: true, trackOrder: null, sectionOrder: null,
+    orderTracks: true, placeAmong: true, trackOrder: null, sectionOrder: null,
     // Reference mixes into the session's Ref folder, else a new muted one with this name.
     references: true, referenceFolder: 'Reference',
   };
@@ -514,7 +517,7 @@ function setDestination(ids, value) {
 
 // ---- Sorting --------------------------------------------------------------------------------
 let busy = false;
-async function sortNow({ ids = null, reason = 'manual', groups = settings.groupPerFolder } = {}) {
+async function sortNow({ ids = null, reason = 'manual', groups = settings.groupPerFolder, song: songStep = true } = {}) {
   if (!session || busy) return 0;
   const preset = activePreset();
   let plan = L().plan(session, preset, settings.colorMap, rowOpts());
@@ -532,7 +535,9 @@ async function sortNow({ ids = null, reason = 'manual', groups = settings.groupP
       for (const r of plan) if (r.category && !saved[r.id]) entries[r.id] = saved[r.id] = r.category;
       await L().saveCategories(session, entries).catch(() => {});
     }
-    const { moved, created, recolored } = await L().apply(session, plan, { folderMode: settings.folderMode, colorTracks: settings.colorTracks, trackOrder: settings.orderTracks ? trackOrder() : null, sectionOrder: settings.orderTracks ? L().parseSectionOrder(sectionOrderText()) : null });
+    // Categories of the tracks already in folders, for placing new ones among them.
+    const cats = Object.fromEntries(L().rows(session, preset, settings.colorMap, rowOpts()).map((r) => [r.id, r.category]));
+    const { moved, created, recolored } = await L().apply(session, plan, { folderMode: settings.folderMode, colorTracks: settings.colorTracks, trackOrder: settings.orderTracks ? trackOrder() : null, sectionOrder: settings.orderTracks ? L().parseSectionOrder(sectionOrderText()) : null, amongExisting: !!settings.placeAmong, isStem: (id) => tracker?.hasFiles(id) ?? true, categoryOf: (id) => saved[id] ?? cats[id] ?? null });
     for (const r of plan) delete overrides[r.id];
     // Where each track was sent, not where LUNA says it is yet: its updates may still be on the way.
     for (const r of plan) placed.set(r.id, L().resolvePath(session, r.dest)?.id ?? null);
@@ -549,6 +554,7 @@ async function sortNow({ ids = null, reason = 'manual', groups = settings.groupP
       }
     }
     say(`${reason === 'auto' ? 'Auto-sorted' : 'Moved'} ${plural(moved, 'track')}.${made}${colored}${grouped} Cmd+Z undoes the sort.`, grouped.startsWith(" Couldn't") ? 'warn' : 'ok');
+    if (songStep && moved) queueMicrotask(() => songAfterSort());
     return moved;
   } catch (e) {
     say(`Sort failed: ${e.message}`, 'err');
@@ -1005,6 +1011,89 @@ function importRouteText() {
 }
 
 /** Import `items` into the bound session. -> { ids, silent: [{ name, trackId }], rateOff: { rate, tracks }, failed: [{ name, error }] } */
+// ---- Gain staging ----------------------------------------------------------------------------
+
+/** Settings > Gain staging: the switch, the mode, and a target per category for that mode. */
+function bindGain() {
+  const save = (change) => {
+    const g = gainSettings();
+    change(g);
+    settings.gain = g;
+    saveSettings();
+    renderGain();
+  };
+  $('gainOn').onchange = () => save((g) => { g.enabled = $('gainOn').checked; });
+  $('gainMode').onchange = () => save((g) => { g.mode = $('gainMode').value; });
+  $('gainCeiling').onchange = () => save((g) => { const v = Number($('gainCeiling').value); if (Number.isFinite(v)) g.ceiling = Math.min(0, v); });
+  $('gainMaxBoost').onchange = () => save((g) => { const v = Number($('gainMaxBoost').value); if (Number.isFinite(v)) g.maxBoost = Math.max(0, v); });
+  $('gainReset').onclick = () => save((g) => { g.targets = { ...g.targets, [g.mode]: {} }; });
+  renderGain();
+}
+function renderGain() {
+  const g = gainSettings();
+  $('gainOn').checked = !!g.enabled;
+  $('gainMode').value = g.mode;
+  $('gainCeiling').value = g.ceiling;
+  $('gainCeiling').disabled = g.mode === 'peak';
+  $('gainMaxBoost').value = g.maxBoost;
+  $('gainReset').disabled = !Object.keys(g.targets[g.mode] ?? {}).length;
+  const box = $('gainTargets');
+  if (box.contains(document.activeElement)) return;
+  box.innerHTML = '';
+  const t = gainTargets(g.mode);
+  const unit = g.mode === 'peak' ? 'dBFS' : 'LUFS';
+  const cats = [...L().CATEGORIES.filter((c) => c.id !== 'refs').map((c) => [c.id, c.folder]), ['other', 'Anything else']];
+  for (const [id, label] of cats) {
+    const l = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.step = '0.5';
+    input.min = '-60';
+    input.max = '0';
+    input.value = t[id];
+    input.setAttribute('aria-label', `${label} target in ${unit}`);
+    input.onchange = () => {
+      const v = Number(input.value);
+      if (!Number.isFinite(v)) return;
+      const s2 = gainSettings();
+      s2.targets = { ...s2.targets, [s2.mode]: { ...(s2.targets[s2.mode] ?? {}), [id]: Math.min(0, v) } };
+      settings.gain = s2;
+      saveSettings();
+      $('gainReset').disabled = false;
+    };
+    l.append(`${label} `, input, ` ${unit}`);
+    box.appendChild(l);
+  }
+}
+
+
+const GAIN_DEFAULTS = { enabled: false, mode: 'loudness', targets: { loudness: {}, peak: {} }, ceiling: -1, maxBoost: 12 };
+let lastImportTracks = []; // StemImport.run()'s tracks from the latest import: { item, trackId, side }
+let lastGain = null; // the latest gain staging, for the after-import pop-up
+const gainSettings = () => ({ ...GAIN_DEFAULTS, ...(settings.gain ?? {}), targets: { ...GAIN_DEFAULTS.targets, ...(settings.gain?.targets ?? {}) } });
+/** The targets in use for a mode: the built-in ones with the user's changes on top. */
+const gainTargets = (mode = gainSettings().mode) => ({ ...StemLogic.GAIN_TARGETS[mode], ...(gainSettings().targets[mode] ?? {}) });
+
+/**
+ * Set clip gain on the tracks the latest import made (after the sort, so categories are
+ * known), one undo step. -> { plan, mode, changed } or { error }, or null with nothing to do.
+ */
+async function gainStage(tracks = lastImportTracks, onStatus = importStatus) {
+  const g = gainSettings();
+  const live = (tracks ?? []).filter((t) => session?.tracks.byId(t.trackId));
+  if (!live.length) return null;
+  onStatus('Setting clip gain');
+  const cats = songCategories();
+  const plan = StemImport.gainPlan(live, { categoryOf: (id) => saved[id] ?? cats[id] ?? null, mode: g.mode, targets: gainTargets(g.mode), ceiling: g.ceiling, maxBoost: g.maxBoost });
+  for (const p of plan) p.name = session.tracks.byId(p.trackId)?.name.value || p.name;
+  try {
+    const changed = await StemImport.applyGain(session, plan);
+    return { plan, mode: g.mode, changed };
+  } catch (e) {
+    return { plan, mode: g.mode, error: e.message };
+  }
+}
+
 async function importStems(items, { onStatus = importStatus, clean = settings.cleanOnImport ? {} : null } = {}) {
   const startTick = settings.placeAt === 'playhead' ? (session.transport.playStart.value ?? 0) : 0;
   const { tracks, failed } = await StemImport.run(session, items, {
@@ -1042,6 +1131,7 @@ async function importStems(items, { onStatus = importStatus, clean = settings.cl
     rate: sessionRate,
     tracks: sessionRate ? tracks.filter((t) => t.item.sampleRate && t.item.sampleRate !== sessionRate && session.tracks.byId(t.trackId)).map((t) => ({ trackId: t.trackId, name: session.tracks.byId(t.trackId).name.value || t.item.name, rate: t.item.sampleRate })) : [],
   };
+  lastImportTracks = tracks;
   return { ids, silent, rateOff, failed: failed.map((f) => ({ name: f.item.name, error: L().explainError(f.error), item: f.kept ? null : f.item })) };
 }
 
@@ -1074,6 +1164,7 @@ async function runImport() {
     const { ids, failed, silent, rateOff } = await importStems(importItems);
     const retry = failed.filter((f) => f.item).map((f) => f.item);
     const failedText = failed.length ? ` ${plural(failed.length, 'stem')} failed: ${failed.map((f) => `${f.name}: ${f.error}`).join('; ')}.${retry.length ? ` ${retry.length === 1 ? "It's" : "They're"} still listed on the Import tab to try again.` : ''}` : '';
+    lastGain = null;
     if (settings.sortAfterImport && ids.length) {
       // Let LUNA finish analyzing what it imported (both routes), then sort just those tracks.
       await waitForDetection(ids);
@@ -1086,12 +1177,17 @@ async function runImport() {
       importStatus('');
       say(`Imported ${plural(ids.length, 'stem')}.${failedText}`, failed.length ? 'warn' : 'ok');
     }
+    if (gainSettings().enabled && ids.length) {
+      lastGain = await gainStage();
+      importStatus('');
+      if (lastGain?.error) say(`Couldn't set clip gain: ${lastGain.error}`, 'warn');
+    }
     importItems = retry; // what didn't make it in stays listed, to try again
     if (!retry.length) droppedFiles.clear();
     renderImport();
     renderNewMix();
     showTab('sort');
-    warnAfterImport({ silent, rateOff });
+    warnAfterImport({ silent, rateOff, gain: lastGain });
   } catch (e) {
     importStatus(`Import failed: ${e.message}`, 'err');
   } finally {
@@ -1143,6 +1239,7 @@ async function bindSession() {
   anchor = null;
   resetDetector();
   song = { tempo: null, key: null, inputs: null, now: null };
+  $('songOffer').hidden = true;
   session = luna.sessions.current();
   $('remembered').textContent = '';
   $('autoStatus').textContent = '';
@@ -1389,7 +1486,61 @@ async function applySong({ tempo = true, key = true } = {}) {
   }
 }
 
+// ---- Tempo and key after a sort ----------------------------------------------------------------
+
+const songAsked = new Set(); // session uids already offered (or set) after a sort, in this window
+let songOffered = null; // what the open offer would set: { bpm, key }
+
+/**
+ * After a sort that moved tracks: per Settings, offer (Ask) or set (Always) the tempo and key the
+ * stems say, once per session and only until Auto Sort has set a song there.
+ */
+async function songAfterSort() {
+  const mode = settings.songAfterSort ?? 'ask';
+  if (!session || mode === 'never' || songAsked.has(session.uid) || newMixRunning || songBusy) return;
+  const bound = session;
+  try {
+    await refreshSong({ force: true });
+    if (session !== bound) return;
+    if (song.applied && (song.applied.tempo || song.applied.key)) return songAsked.add(bound.uid);
+    if (mode === 'always') {
+      songAsked.add(bound.uid);
+      songBusy = true;
+      try {
+        const r = await newMixSong('always', (step) => say(`${step}…`));
+        say(`Tempo and key after the sort: ${r.note}`, 'ok');
+      } finally {
+        songBusy = false;
+        await refreshSong({ force: true });
+      }
+      return;
+    }
+    const offer = SongLogic.offerAfterSort(song);
+    if (!offer) {
+      // Nothing to offer yet; a later sort may bring the stems that tell.
+      if (song.tempo || song.key) songAsked.add(bound.uid);
+      return;
+    }
+    songAsked.add(bound.uid);
+    songOffered = offer;
+    const what = [offer.bpm ? `${offer.bpm} BPM` : null, offer.key ? (offer.key.alternative ? `${offer.key.name} (or ${offer.key.alternative.name})` : offer.key.name) : null].filter(Boolean).join(' and ');
+    const missingKey = !offer.key && !song.key && song.inputs?.needChords.length ? ' Detect key can find the key.' : '';
+    $('songOfferText').textContent = `The stems say ${what}. Set the session to that?${missingKey}`;
+    $('songOffer').hidden = false;
+    $('song').open = true;
+    renderSong();
+  } catch (e) {
+    say(`Couldn't read the tempo and key after the sort: ${e.message}`, 'warn');
+  }
+}
+
 function bindSongControls() {
+  $('songOfferApply').onclick = async () => {
+    $('songOffer').hidden = true;
+    // Only what was offered: an uncertain tempo in the box isn't set this way.
+    await applySong({ tempo: !!songOffered?.bpm, key: !!songOffered?.key });
+  };
+  $('songOfferNo').onclick = () => { $('songOffer').hidden = true; };
   $('song').ontoggle = () => { if ($('song').open) refreshSong(); };
   $('songRefresh').onclick = () => refreshSong({ force: true });
   $('songDetect').onclick = detectKey;
@@ -1415,7 +1566,7 @@ function renderSongButtons() {
 
 // ---- New Mix ---------------------------------------------------------------------------------
 
-const NM_DEFAULTS = { clean: true, groups: false, pattern: NewMix.DEFAULT_PATTERN, version: 'Mix', defaultTemplate: null, lastDir: null, dirByArtist: {}, presetByTemplate: {}, preset: '', song: 'always', saveOpen: true, saveWhenDone: true };
+const NM_DEFAULTS = { clean: true, groups: false, gain: false, pattern: NewMix.DEFAULT_PATTERN, version: 'Mix', defaultTemplate: null, lastDir: null, dirByArtist: {}, presetByTemplate: {}, preset: '', song: 'always', saveOpen: true, saveWhenDone: true };
 const nm = () => (settings.newMix = { ...NM_DEFAULTS, ...(settings.newMix ?? {}) });
 let nmTemplates = [];
 let nmDir = null; // chosen folder for this mix; null = LUNA's default
@@ -1609,7 +1760,12 @@ async function createMix() {
       importStems: () => importStems(items, { onStatus: status, clean: opts.clean ? { artist: $('nmArtist').value, song: $('nmSong').value } : null }),
       waitDetected: (s, ids) => waitForDetection(ids, { onStatus: status }),
       sort: async (s, ids) => {
-        const moved = await sortNow({ ids, reason: 'import', groups: !!opts.groups });
+        const moved = await sortNow({ ids, reason: 'import', groups: !!opts.groups, song: false });
+        // Gain staging rides on the sort step: it needs the categories the sort settled.
+        if (opts.gain) {
+          lastGain = await gainStage(lastImportTracks.filter((t) => ids.includes(t.trackId)), status);
+          if (lastGain?.error) throw new Error(`Couldn't set clip gain: ${lastGain.error}`);
+        }
         const unsorted = ids.map((id) => session.tracks.byId(id)).filter((tr) => tr && !tr.folderUid.value).map((tr) => tr.name.value);
         return { moved, unsorted };
       },
@@ -1649,7 +1805,7 @@ async function createMix() {
   say(result.ok ? `Created "${name}".` : `New Mix stopped: ${result.error}`, result.ok ? 'ok' : 'err');
   renderNewMix();
   // Warn once, right after the stems came in (not again on a Continue past the import).
-  if (result.steps?.find((x) => x.id === 'import')?.status === 'done' && !resume?.steps?.find((x) => x.id === 'import' && x.status === 'done')) warnAfterImport(result.report);
+  if (result.steps?.find((x) => x.id === 'import')?.status === 'done' && !resume?.steps?.find((x) => x.id === 'import' && x.status === 'done')) warnAfterImport({ ...result.report, gain: opts.gain ? lastGain : null });
 }
 
 /**
@@ -1657,11 +1813,12 @@ async function createMix() {
  * differs from the session's. "Select them in LUNA" selects those tracks (to check or delete
  * them; Auto Sort never deletes a user's track).
  */
-function warnAfterImport({ silent = [], rateOff = null } = {}) {
+function warnAfterImport({ silent = [], rateOff = null, gain = null } = {}) {
   const live = (list) => (list ?? []).filter((x) => session?.tracks.byId(x.trackId));
   const quiet = live(silent);
   const odd = live(rateOff?.tracks);
-  if (!quiet.length && !odd.length) return;
+  const staged = live(gain?.plan).filter((p) => !p.skip);
+  if (!quiet.length && !odd.length && !staged.length) return;
   const body = $('noticeBody');
   body.innerHTML = '';
   const section = (text, items) => {
@@ -1678,8 +1835,11 @@ function warnAfterImport({ silent = [], rateOff = null } = {}) {
   const one = (list) => list.length === 1;
   if (quiet.length) section(`${one(quiet) ? 'This file was' : 'These files were'} silent from start to end (below −80 dBFS), so ${one(quiet) ? 'it was' : 'they were'} probably bounced empty. ${one(quiet) ? "It's" : "They're"} in the session anyway:`, quiet);
   if (odd.length) section(`${one(odd) ? 'This stem has' : 'These stems have'} a different sample rate from the session's ${khz(rateOff.rate)}. Check how LUNA brought ${one(odd) ? 'it' : 'them'} in, or ask for files at ${khz(rateOff.rate)}:`, odd);
-  $('noticeTitle').textContent = [quiet.length ? `${plural(quiet.length, 'stem')} with no audio` : '', odd.length ? `${plural(odd.length, 'stem')} at another sample rate` : ''].filter(Boolean).join(', ');
+  if (staged.length) gainSection(body, gain.mode, staged, live(gain.plan).filter((p) => p.skip && p.skip !== 'silent'));
+  $('noticeTitle').textContent = [quiet.length ? `${plural(quiet.length, 'stem')} with no audio` : '', odd.length ? `${plural(odd.length, 'stem')} at another sample rate` : '', staged.length ? `Clip gain set on ${plural(staged.filter((p) => p.gain).length, 'stem')}` : ''].filter(Boolean).join(', ');
   const list = [...quiet, ...odd];
+  $('noticeSelect').hidden = !list.length;
+  $('noticeTitle').classList.toggle('info', !list.length); // only a gain list: news, not a warning
   const close = () => { $('notice').hidden = true; };
   $('noticeOk').onclick = close;
   $('noticeSelect').onclick = async () => {
@@ -1692,6 +1852,38 @@ function warnAfterImport({ silent = [], rateOff = null } = {}) {
   };
   $('notice').hidden = false;
   $('noticeOk').focus();
+}
+
+/** The before/after list of a gain staging, into the after-import pop-up. */
+function gainSection(body, mode, staged, skipped) {
+  const unit = mode === 'peak' ? 'dBFS peak' : 'LUFS';
+  const level = (p) => (mode === 'peak' ? p.peakDb : p.lufs);
+  const f = (x) => (Number.isFinite(x) ? x.toFixed(1) : '—');
+  const p = document.createElement('p');
+  p.textContent = `Clip gain from each stem's ${mode === 'peak' ? 'peak' : 'loudness'} to its category's target (${unit}; Settings > Gain staging). One undo step:`;
+  const table = document.createElement('table');
+  table.className = 'gain';
+  table.innerHTML = '<thead><tr><th>Stem</th><th>Before</th><th>Gain</th><th>After</th></tr></thead>';
+  const tb = document.createElement('tbody');
+  const why = { ceiling: ' (peak ceiling)', boost: ' (max boost)', cut: ' (max cut)' };
+  for (const x of staged) {
+    const tr = document.createElement('tr');
+    const cells = [x.name, f(level(x)), `${x.gain > 0 ? '+' : ''}${x.gain.toFixed(1)} dB${why[x.limit] ?? ''}`, f(level(x) + x.gain)];
+    for (const c of cells) {
+      const td = document.createElement('td');
+      td.textContent = c;
+      tr.appendChild(td);
+    }
+    tb.appendChild(tr);
+  }
+  table.appendChild(tb);
+  body.append(p, table);
+  if (skipped.length) {
+    const s = document.createElement('p');
+    const reason = { reference: 'reference mix', unmeasured: "couldn't be read (MP3 or similar)", 'no target': 'no target' };
+    s.textContent = `Left as they were: ${skipped.map((x) => `${x.name} (${reason[x.skip] ?? x.skip})`).join(', ')}.`;
+    body.appendChild(s);
+  }
 }
 
 function bindNewMixControls() {
@@ -1733,7 +1925,7 @@ function bindNewMixControls() {
   $('nmPreset').onchange = () => { nm().preset = $('nmPreset').value; saveSettings(); };
   $('nmSongMode').value = o.song;
   $('nmSongMode').onchange = () => { nm().song = $('nmSongMode').value; saveSettings(); };
-  for (const [id, key] of [['nmClean', 'clean'], ['nmGroups', 'groups'], ['nmSaveOpen', 'saveOpen'], ['nmSaveWhenDone', 'saveWhenDone']]) {
+  for (const [id, key] of [['nmClean', 'clean'], ['nmGroups', 'groups'], ['nmGain', 'gain'], ['nmSaveOpen', 'saveOpen'], ['nmSaveWhenDone', 'saveWhenDone']]) {
     $(id).checked = !!o[key];
     $(id).onchange = () => { nm()[key] = $(id).checked; saveSettings(); };
   }
@@ -1760,6 +1952,7 @@ function renderTrackOrder() {
   $('trackOrderReset').disabled = settings.trackOrder == null;
   if (document.activeElement !== $('sectionOrder')) $('sectionOrder').value = sectionOrderText();
   $('sectionOrder').disabled = !settings.orderTracks;
+  $('placeAmong').disabled = !settings.orderTracks;
   $('sectionOrderReset').disabled = settings.sectionOrder == null;
   const bad = L().trackOrderProblems(trackOrderText());
   $('trackOrderNote').textContent = bad.length ? `Not used (no category named): ${bad.join(' · ')}` : '';
@@ -1863,6 +2056,7 @@ function bindControls() {
   check('keepChords', 'keepChords');
   check('groupPerFolder', 'groupPerFolder');
   check('orderTracks', 'orderTracks', renderTrackOrder);
+  check('placeAmong', 'placeAmong');
   $('trackOrder').onchange = () => {
     const text = $('trackOrder').value.trim();
     settings.trackOrder = !text || text === L().TRACK_ORDER_TEXT ? null : $('trackOrder').value;
@@ -1910,6 +2104,9 @@ function bindControls() {
   bindImport();
   $('quietSec').value = settings.quietSec;
   $('quietSec').onchange = () => { settings.quietSec = Math.max(1, Number($('quietSec').value) || 3); saveSettings(); resetDetector(); };
+  bindGain();
+  $('songAfterSort').value = settings.songAfterSort ?? 'ask';
+  $('songAfterSort').onchange = () => { settings.songAfterSort = $('songAfterSort').value; saveSettings(); };
   $('folderMode').value = settings.folderMode;
   $('folderMode').onchange = () => { settings.folderMode = $('folderMode').value; saveSettings(); };
   bindPresetControls();

@@ -794,18 +794,68 @@ const AddOnLogic = {
    * numbers), then natural name order, then as given.
    */
   orderRows(rows, order, sections = null) {
+    const cmp = AddOnLogic.orderCompare(order, sections);
+    return rows
+      .map((r, i) => ({ r, i }))
+      .sort((a, b) => cmp(a.r, b.r) || a.i - b.i)
+      .map((x) => x.r);
+  },
+
+  /**
+   * The comparison orderRows sorts by, for two { name, category }: category, slot, song
+   * section and its number, then natural name order. 0 when they tie.
+   */
+  orderCompare(order, sections = null) {
     const catIndex = (c) => {
       const i = CATEGORIES.findIndex((x) => x.id === c);
       return i === -1 ? CATEGORIES.length : i;
     };
     const natural = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
-    return rows
-      .map((r, i) => {
-        const sec = AddOnLogic.sectionOf(r.name, sections);
-        return { r, i, c: catIndex(r.category), k: AddOnLogic.orderRank(r.name, r.category, order), s: sec ? sec.rank : -1, n: sec ? sec.num : 0 };
-      })
-      .sort((a, b) => a.c - b.c || a.k - b.k || a.s - b.s || a.n - b.n || natural(a.r.name, b.r.name) || a.i - b.i)
-      .map((x) => x.r);
+    const keyOf = (r) => {
+      const sec = AddOnLogic.sectionOf(r.name, sections);
+      return { c: catIndex(r.category), k: AddOnLogic.orderRank(r.name, r.category, order), s: sec ? sec.rank : -1, n: sec ? sec.num : 0 };
+    };
+    return (ra, rb) => {
+      const a = keyOf(ra);
+      const b = keyOf(rb);
+      return a.c - b.c || a.k - b.k || a.s - b.s || a.n - b.n || natural(ra.name, rb.name);
+    };
+  },
+
+  /**
+   * Where each new track goes among a folder's tracks, which stay where they are. `kids` is the
+   * folder's contents in order (ids), `existing` the ones that are stems to place among
+   * ([{ id, name, category }]), `incoming` the new tracks already in order (orderRows). Each new
+   * track goes after the last stem that comes before it in that order (a late "Snare 2" after
+   * the snares); one that comes before them all goes just before the first stem. With no stems
+   * there, they go after the folder's last item, as before. -> [[id, afterId|null]] in the
+   * order to move them; null = first in the folder.
+   */
+  placeAmong(kids, existing, incoming, order, sections = null) {
+    const cmp = AddOnLogic.orderCompare(order, sections);
+    const stems = kids.map((id) => existing.find((e) => e.id === id)).filter(Boolean);
+    if (!stems.length) {
+      let after = kids.length ? kids[kids.length - 1] : null;
+      return incoming.map((r) => {
+        const pair = [r.id, after];
+        after = r.id;
+        return pair;
+      });
+    }
+    // Each new track's anchor: the last stem that sorts at or before it, else what precedes
+    // the first stem in the folder (null = nothing: first in the folder).
+    const firstAt = kids.indexOf(stems[0].id);
+    const lead = firstAt > 0 ? kids[firstAt - 1] : null;
+    const lastAfter = new Map(); // anchor -> the last new track placed after it
+    const out = [];
+    for (const r of incoming) {
+      const before = stems.filter((e) => cmp({ ...e, category: e.category ?? r.category }, r) <= 0);
+      const anchor = before.length ? before[before.length - 1].id : lead;
+      const key = anchor ?? '';
+      out.push([r.id, lastAfter.has(key) ? lastAfter.get(key) : anchor]);
+      lastAfter.set(key, r.id);
+    }
+    return out;
   },
 
   /**
@@ -816,10 +866,11 @@ const AddOnLogic = {
    * moved track also takes its folder's color, in the same undo step. With `trackOrder` (from
    * parseTrackOrder) and `sectionOrder` (parseSectionOrder), the tracks moved into each folder
    * go in that order (orderRows); tracks
-   * already in the folder stay where they are.
+   * already in the folder stay where they are. With `amongExisting` too, new tracks go among the
+   * folder's stems (`isStem(id)`, `categoryOf(id)`) by the same order instead of after them.
    * Returns { moved, created, recolored }.
    */
-  async apply(session, plan, { folderMode = 'summing', colorFolders = true, colorTracks = true, trackOrder = null, sectionOrder = null, muteNewReference = true } = {}) {
+  async apply(session, plan, { folderMode = 'summing', colorFolders = true, colorTracks = true, trackOrder = null, sectionOrder = null, muteNewReference = true, amongExisting = false, isStem = () => true, categoryOf = () => null } = {}) {
     if (plan.length === 0) return { moved: 0, created: [], recolored: 0 };
     const groups = new Map(); // lower-case dest -> { dest, ids }
     for (const r of trackOrder ? AddOnLogic.orderRows(plan, trackOrder, sectionOrder) : plan) {
@@ -841,9 +892,15 @@ const AddOnLogic = {
       }
     }
     // Read the existing contents before the transaction: inside it LUNA holds back updates.
+    // With `amongExisting`, new tracks go among the stems already there (placeAmong); else
+    // after the folder's last item.
+    const byId = new Map(plan.map((r) => [r.id, r]));
     for (const g of groups.values()) {
-      const kids = session.folderContents(g.folder);
-      g.after = kids.length ? kids[kids.length - 1] : null;
+      const kids = session.folderContents(g.folder).map((c) => c.id ?? c).filter((id) => !byId.has(id));
+      const existing = amongExisting && trackOrder
+        ? kids.filter((id) => session.tracks.byId(id) && isStem(id)).map((id) => ({ id, name: session.tracks.byId(id).name.value, category: categoryOf(id) }))
+        : [];
+      g.moves = AddOnLogic.placeAmong(kids, existing, g.ids.map((id) => byId.get(id)), trackOrder ?? {}, sectionOrder);
     }
 
     let recolored = 0;
@@ -851,11 +908,7 @@ const AddOnLogic = {
       for (const g of groups.values()) {
         // One move per track, each after the one before, so the order holds whatever order
         // LUNA would give a batch. The undo step is still one: the transaction's.
-        let after = g.after;
-        for (const id of g.ids) {
-          await session.moveToFolder([id], g.folder, after ? { after } : {});
-          after = id;
-        }
+        for (const [id, after] of g.moves) await session.moveToFolder([id], g.folder, { after: after ?? g.folder.id });
       }
       if (colorTracks) {
         for (const g of groups.values()) {

@@ -48,6 +48,23 @@ becomes **Continue**, which picks up from that step in the same session (no seco
 **Start over** forgets the stopped run. The report lists stems left unsorted and **template folders that got no stems**, so
 a missing stem stands out.
 
+## Gain staging
+
+Off by default (Settings > **Gain staging**, and a New Mix switch). Auto Sort measures every
+WAV and AIFF as it comes in, as it will sound in the session (a fake stereo file after its sum
+to mono, each side of a pair kept as two monos alone), and after the sort sets each stem's clip
+gain so it meets its category's target:
+
+- **Loudness** (default): integrated LUFS by ITU BS.1770, the number a loudness meter shows.
+  Targets start at −20 LUFS for drums, bass and vocals, −22 for guitars, keys, synths and
+  strings, −24 for percussion and −26 for FX; edit any of them. A gain that would push the
+  peak over −1 dBFS stops there.
+- **Peak**: sample peak in dBFS, with its own targets.
+
+It never raises a stem more than 12 dB (a setting). Reference mixes, silent stems and files it
+can't read (MP3 and the like) are left alone. All clip gains are one undo step, and a list
+pops up with each stem's level before, the gain, and the level after.
+
 ## Import tab
 
 Choose a folder (or files), or drop them on the window. Folders are read recursively. Every
@@ -94,7 +111,9 @@ overheads, rooms; lead vocal, doubles, harmonies, BGVs, adlibs; and so on per ca
 Within each part, stems that name a song section go in song order (intro, verse,
 pre-chorus, chorus, post-chorus, bridge, breakdown, outro), wherever the section is in the
 name, so "Verse 1 Lead Vox" through "Lead Vox Chorus 2" stay together. Edit both lists under
-Settings > **Track order**. Tracks already in a folder stay where they are.
+Settings > **Track order**. Tracks already in a folder never move. A stem that arrives later
+goes among the folder's stems by the same order (a late "Snare 2" after the snares, not at the
+bottom), and a template's own tracks with no audio stay on top.
 
 **Learning keywords.** When you put a track somewhere the rules don't (with its Destination
 menu, or by dragging it to another folder in LUNA after a sort), its row offers **Learn:**
@@ -197,6 +216,11 @@ analysis of your stems. Its summary shows even while it's closed, for example "1
   per stem). A clip you stretched yourself follows the new tempo, and Apply says so. The tempo is only set in a
   session with one tempo; a tempo map with changes is left alone. The tempo and the key are
   separate undo steps.
+- **After a sort** (Settings > Song: Ask, Always or Never; Ask by default): the first sort in a
+  session that Auto Sort hasn't set a song in opens the Song bar with "The stems say 100 BPM
+  and G minor. Set the session to that?" and an Apply button. Always sets it without asking
+  (running Detect key first if no stem has chords, and skipping an uncertain tempo). New Mix
+  has its own choice.
 
 ## Presets
 

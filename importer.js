@@ -72,7 +72,7 @@ const StemImport = {
       if (!StemLogic.ANALYZABLE_EXT.test(path)) return { decoded: null, analysis: { verdict: 'unknown' } };
       try {
         const decoded = StemLogic.decode(await read(path));
-        return { decoded, analysis: StemLogic.analyze(decoded), fingerprint: StemLogic.fingerprint(decoded) };
+        return { decoded, analysis: StemLogic.analyze(decoded), fingerprint: StemLogic.fingerprint(decoded), levels: StemLogic.levelStats(decoded) };
       } catch (e) {
         return { decoded: null, analysis: { verdict: 'unknown' }, error: e.message };
       }
@@ -99,6 +99,7 @@ const StemImport = {
         verdict: 'pair',
         silent: l.analysis.verdict === 'silent' && r.analysis.verdict === 'silent',
         fingerprint: `${l.fingerprint}.${r.fingerprint}`,
+        levels: StemLogic.pairStats(l.levels, r.levels),
         action: 'merge',
         actions: ['merge', 'split', 'skip'],
         category: AddOnLogic.categoryFromName(p.name),
@@ -122,6 +123,7 @@ const StemImport = {
       verdict,
       silent: verdict === 'silent',
       fingerprint: x.fingerprint ?? null,
+      levels: x.levels ?? null, // StemLogic.levelStats, for gain staging
       error: x.error,
       action: x.decoded ? StemLogic.defaultAction(verdict, settings) : 'keep',
       actions: [...(x.decoded ? StemLogic.actionsFor(m.channels) : ['keep']), 'skip'],
@@ -133,6 +135,51 @@ const StemImport = {
    * The imported tracks whose file had no audio (every channel below the analysis floor), from
    * run()'s `tracks`. -> [{ name, trackId }], one per track (a pair kept as two monos gives two).
    */
+  /**
+   * Gain staging: the clip gain that takes each imported track to its category's target, from
+   * the levels measured when its file was analyzed (what was imported: after a conversion, or
+   * one side of a pair). `tracks` from run(); `categoryOf(trackId)`; `opts` { mode, targets,
+   * ceiling, maxBoost }. References, silent stems and files that couldn't be read are left out.
+   * -> [{ trackId, name, category, lufs, peakDb, gain, limit, skip? }], skip = 'reference' |
+   * 'silent' | 'unmeasured' | 'no target'.
+   */
+  gainPlan(tracks, { categoryOf = () => null, mode = 'loudness', targets = {}, ceiling = -1, maxBoost = 12 } = {}) {
+    return tracks.map(({ item, trackId, side }) => {
+      const category = categoryOf(trackId) ?? item.category ?? null;
+      const base = { trackId, name: item.name, category, lufs: null, peakDb: null, gain: 0, limit: null };
+      if (category === 'refs') return { ...base, skip: 'reference' };
+      const levels = StemLogic.levelsFor(item.levels, item.action, side ?? null);
+      if (!levels) return { ...base, skip: 'unmeasured' };
+      const out = { ...base, lufs: levels.lufs, peakDb: levels.peakDb };
+      if (!Number.isFinite(mode === 'peak' ? levels.peakDb : levels.lufs)) return { ...out, skip: 'silent' };
+      const target = targets[category] ?? targets.other;
+      const g = StemLogic.gainFor(levels, target, { mode, ceiling, maxBoost });
+      if (!g) return { ...out, skip: 'no target' };
+      return { ...out, gain: g.gain, limit: g.limit, target };
+    });
+  },
+
+  /**
+   * Set the clip gain of every clip on each planned track, as one undo step ("Auto Sort: gain
+   * staging"). Tracks gone from the session are skipped. -> the number of clips changed.
+   */
+  async applyGain(session, plan) {
+    const todo = [];
+    for (const p of plan) {
+      if (p.skip || !p.gain) continue;
+      const track = session.tracks.byId(p.trackId);
+      const lane = track && session.playlistFor(track);
+      if (!lane) continue;
+      await lane.clips.load?.();
+      for (const c of lane.clips.items) if ((c.clipType.value ?? 'audio') === 'audio') todo.push([c, p.gain]);
+    }
+    if (!todo.length) return 0;
+    await session.transaction('Auto Sort: gain staging', async () => {
+      for (const [c, db] of todo) await c.gain.set(db);
+    });
+    return todo.length;
+  },
+
   silentTracks(tracks) {
     return tracks.filter((t) => t.item?.silent).map((t) => ({ name: t.item.name, trackId: t.trackId }));
   },
@@ -277,14 +324,14 @@ const StemImport = {
         if (method === 'luna' && (!converts || detectConverted)) {
           const track = await StemImport.lunaImport(session, item.paths[0], startTick);
           viaLuna.push({ item, track, converts, colorAtImport: track.color.value });
-          if (!converts) done.push({ item, trackId: track.id });
+          if (!converts) done.push({ item, trackId: track.id, ...(item.kind === 'pair' ? { side: 'left' } : {}) });
           if (item.kind === 'pair' && !converts) {
             // "Keep as two monos": the right side goes in too.
             const right = await StemImport.lunaImport(session, item.paths[1], startTick);
-            done.push({ item, trackId: right.id });
+            done.push({ item, trackId: right.id, side: 'right' });
           }
         } else if (item.kind === 'pair' && !converts) {
-          for (const p of item.paths) done.push({ item, trackId: (await StemImport.direct(session, { ...item, paths: [p], name: StemLogic.stem(p), kind: 'file', action: 'keep', channels: 1 }, startTick, read, upload)).id });
+          for (const [k, p] of item.paths.entries()) done.push({ item, side: k ? 'right' : 'left', trackId: (await StemImport.direct(session, { ...item, paths: [p], name: StemLogic.stem(p), kind: 'file', action: 'keep', channels: 1 }, startTick, read, upload)).id });
         } else {
           done.push({ item, trackId: (await StemImport.direct(session, item, startTick, read, upload)).id });
         }

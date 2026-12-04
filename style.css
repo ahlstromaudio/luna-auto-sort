@@ -303,6 +303,9 @@ button.learn-dismiss { height: 18px; padding: 0 4px; background: none; border: 0
 #song .song-body { padding-top: 6px; }
 #song .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
 #song .lbl { width: 44px; color: var(--label); }
+#songOffer { padding: 4px 6px; border: 1px solid var(--action-stroke); border-radius: 3px; background: var(--luna-list-tools-toggle-selected); }
+#songOffer[hidden] { display: none; }
+#songOfferText { color: var(--blue-text); flex: 1 1 auto; }
 #songBpm { width: 78px; color: var(--amber); }
 #songKey { color: var(--amber); }
 #songHalf, #songDouble { padding: 0 8px; }
@@ -435,3 +438,13 @@ label.stack { flex-direction: column; align-items: stretch; gap: 4px; text-align
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--luna-list-color-selected-row); border: 2px solid var(--body); border-radius: 5px; }
 ::-webkit-scrollbar-corner { background: transparent; }
+
+/* Gain staging: a target per category in a compact grid, and the before/after list. */
+.gain-targets { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 210px)); gap: 2px 18px; margin: 4px 0; }
+.gain-targets label { display: grid !important; grid-template-columns: 1fr 64px 30px; align-items: center; gap: 6px; margin: 0 !important; min-height: 26px; }
+.gain-targets input { width: 64px; }
+#noticeBody table.gain { width: 100%; margin: 0 0 10px; border-collapse: collapse; }
+#noticeBody table.gain th { position: static; height: 22px; text-align: left; }
+#noticeBody table.gain td { height: 22px; padding: 0 8px; color: var(--text); }
+#noticeBody table.gain td:nth-child(n+2), #noticeBody table.gain th:nth-child(n+2) { text-align: right; font-variant-numeric: tabular-nums; }
+#noticeTitle.info { color: var(--text); }

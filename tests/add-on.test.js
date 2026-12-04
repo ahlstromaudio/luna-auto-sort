@@ -659,6 +659,57 @@ describe('track order inside folders', () => {
   }, 30000);
 });
 
+describe('late arrivals among a folder\'s tracks', () => {
+  const ORDER = logic.parseTrackOrder(logic.TRACK_ORDER_TEXT);
+  const row = (id) => ({ id, name: id.replace(/_/g, ' '), category: 'drums' });
+
+  it('puts each new track after the last stem that comes before it', () => {
+    const kids = ['Drum_Crush', 'Kick_In', 'Snare_1', 'OH', 'Room'];
+    const existing = ['Kick_In', 'Snare_1', 'OH', 'Room'].map(row);
+    const incoming = logic.orderRows(['Snare_2', 'Kick_Out', 'Tom_1', 'Room_2'].map(row), ORDER);
+    expect(logic.placeAmong(kids, existing, incoming, ORDER)).toEqual([
+      ['Kick_Out', 'Kick_In'], ['Snare_2', 'Snare_1'], ['Tom_1', 'Snare_2'], ['Room_2', 'Room'],
+    ]);
+  });
+
+  it('one that comes before every stem goes just before the first stem, never above a template track', () => {
+    const existing = ['Snare', 'OH'].map(row);
+    expect(logic.placeAmong(['Drum_Crush', 'Snare', 'OH'], existing, ['Kick', 'Kick_2'].map(row), ORDER)).toEqual([['Kick', 'Drum_Crush'], ['Kick_2', 'Kick']]);
+    expect(logic.placeAmong(['Snare', 'OH'], existing, [row('Kick')], ORDER)).toEqual([['Kick', null]]); // null = first in the folder
+  });
+
+  it('with no stems there, new tracks go after the last item, as before', () => {
+    expect(logic.placeAmong(['Drum_Crush'], [], ['Kick', 'Snare'].map(row), ORDER)).toEqual([['Kick', 'Drum_Crush'], ['Snare', 'Kick']]);
+    expect(logic.placeAmong([], [], [row('Kick')], ORDER)).toEqual([['Kick', null]]);
+  });
+
+  it('a sort places a late snare among the snares without moving what is there, in one undo step', async () => {
+    const engine = new Luna.MockEngine({ holdBatchPushes: true });
+    const names = ['Drum_Bus_Verb', 'Kick', 'Snare', 'OH', 'Room', 'Snare_2', 'Kick_Sub', 'Tom_1'];
+    engine.addSession('abc', { name: 'Demo', tracks: names });
+    await engine.settled();
+    const luna = await Luna.connect({ port_: engine.port() });
+    const session = await luna.session();
+    await session.ready();
+    await session.buses.load();
+    await folders(engine, session, ['Drums']);
+    const drums = logic.resolvePath(session, 'Drums');
+    let after = drums.id;
+    for (const id of ['Drum_Bus_Verb', 'Kick', 'Snare', 'OH', 'Room']) {
+      await session.moveToFolder([id], drums, { after });
+      after = id;
+    }
+    await engine.settled();
+    const preset = logic.normalizePreset({ name: 'P', rules: [{ category: 'drums', dest: 'Drums' }] });
+    const plan = logic.plan(session, preset).filter((r) => ['Snare_2', 'Kick_Sub', 'Tom_1'].includes(r.id));
+    engine.transactions.length = 0;
+    await logic.apply(session, plan, { trackOrder: ORDER, amongExisting: true, isStem: (id) => id !== 'Drum_Bus_Verb', categoryOf: () => 'drums' });
+    await engine.settled();
+    expect(engine.transactions).toEqual(['begin', 'commit']);
+    expect(contents(session, 'Drums')).toEqual(['Drum_Bus_Verb', 'Kick', 'Kick_Sub', 'Snare', 'Snare_2', 'Tom_1', 'OH', 'Room']);
+  }, 30000);
+});
+
 describe('song sections inside a slot', () => {
   const ORDER = logic.parseTrackOrder(logic.TRACK_ORDER_TEXT);
   const SECTIONS = logic.parseSectionOrder(logic.SECTION_ORDER_TEXT);

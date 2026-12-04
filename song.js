@@ -368,7 +368,23 @@
     return out;
   }
 
+
+  /**
+   * What a sort could set, from the estimate and the session now: { bpm, key } (either may be
+   * null), or null when there's nothing to offer. Nothing once Auto Sort has applied a song to
+   * this session (`applied`), and nothing it can't stand behind: an uncertain tempo, a session
+   * with a built tempo map (more than one event), or a value the session already has.
+   * `tempo` from estimateTempo, `key` from estimateKey, `now` from SongSession.current.
+   */
+  function offerAfterSort({ tempo = null, key = null, now = null, applied = null } = {}) {
+    if (applied && (applied.tempo || applied.key)) return null;
+    const bpm = tempo && !tempo.uncertain && (now?.tempoEvents ?? 1) <= 1 && !(now?.bpm && Math.abs(now.bpm - tempo.bpm) < 0.05) ? tempo.bpm : null;
+    const k = key && !sameKey(now?.key, key.key) ? key : null;
+    return bpm || k ? { bpm, key: k } : null;
+  }
+
   globalThis.SongLogic = {
+    offerAfterSort,
     clipRestores,
     parseNote,
     parseKey,

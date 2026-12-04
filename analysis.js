@@ -224,6 +224,8 @@
     return {
       get: (trackId) => byTrack.get(trackId) ?? null,
       isDone: (trackId) => byTrack.get(trackId)?.done ?? false,
+      /** Whether the track's clips use any file (a stem), not an empty template track. */
+      hasFiles: (trackId) => filesByTrack(usage).has(trackId),
       analysis() {
         const out = {};
         for (const [tid, r] of byTrack) if (r.instrument) out[tid] = { instrument: r.instrument, confidence: r.confidence };

@@ -117,3 +117,45 @@ describe('pairing names', () => {
     expect(['Gtr 10', 'Gtr 2', 'gtr 1'].sort(S.naturalCompare)).toEqual(['gtr 1', 'Gtr 2', 'Gtr 10']);
   });
 });
+
+describe('levels for gain staging', () => {
+  const sine = (fs, secs, amp = 1, hz = 997) => Float32Array.from({ length: Math.round(fs * secs) }, (_, i) => amp * Math.sin((2 * Math.PI * hz * i) / fs));
+  const dec = (data, fs) => ({ sampleRate: fs, frames: data[0].length, channels: data.length, bits: 24, data });
+
+  it.each([48000, 44100, 96000])('a full-scale 997 Hz sine in one channel reads -3.01 LUFS at %i Hz', (fs) => {
+    const s = sine(fs, 5);
+    const one = StemLogic.levelsFor(StemLogic.levelStats(dec([s], fs)));
+    expect(one.lufs).toBeCloseTo(-3.01, 1);
+    expect(one.peakDb).toBeCloseTo(0, 2);
+    const both = StemLogic.levelStats(dec([s, new Float32Array(s)], fs));
+    expect(StemLogic.levelsFor(both).lufs).toBeCloseTo(0, 1); // two channels: +3 LU
+    expect(StemLogic.levelsFor(both, 'sum').lufs).toBeCloseTo(-3.01, 1); // fake stereo summed to mono
+    expect(StemLogic.levelsFor(both, 'left').lufs).toBeCloseTo(-3.01, 1);
+  });
+
+  it('follows the action: dual mono, one side of a pair, silence, a quieter sine', () => {
+    const fs = 48000;
+    const mono = StemLogic.levelStats(dec([sine(fs, 3, 0.1)], fs)); // -20 dBFS
+    expect(StemLogic.levelsFor(mono).lufs).toBeCloseTo(-23.01, 1);
+    expect(StemLogic.levelsFor(mono, 'stereo').lufs).toBeCloseTo(-20.0, 1);
+    const pair = StemLogic.pairStats(mono, StemLogic.levelStats(dec([new Float32Array(fs * 3)], fs)));
+    expect(StemLogic.levelsFor(pair, 'merge').lufs).toBeCloseTo(-23.01, 1);
+    expect(StemLogic.levelsFor(pair, 'split', 'right').lufs).toBe(-Infinity);
+    expect(StemLogic.levelsFor(pair, 'split', 'left').peakDb).toBeCloseTo(-20, 1);
+  });
+
+  it('gain to a loudness target stops at the peak ceiling and the boost limit', () => {
+    expect(StemLogic.gainFor({ lufs: -30, peakDb: -20 }, -20)).toEqual({ gain: 10, limit: null });
+    expect(StemLogic.gainFor({ lufs: -30, peakDb: -5 }, -20)).toEqual({ gain: 4, limit: 'ceiling' });
+    expect(StemLogic.gainFor({ lufs: -50, peakDb: -40 }, -20)).toEqual({ gain: 12, limit: 'boost' });
+    expect(StemLogic.gainFor({ lufs: -10, peakDb: 0 }, -20)).toEqual({ gain: -10, limit: null });
+    expect(StemLogic.gainFor({ lufs: -20.04, peakDb: -9 }, -20)).toEqual({ gain: 0, limit: null });
+    expect(StemLogic.gainFor({ lufs: -Infinity, peakDb: -Infinity }, -20)).toBeNull();
+    expect(StemLogic.gainFor({ lufs: -20, peakDb: -3 }, undefined)).toBeNull();
+  });
+
+  it('gain to a peak target', () => {
+    expect(StemLogic.gainFor({ lufs: -30, peakDb: -14 }, -6, { mode: 'peak' })).toEqual({ gain: 8, limit: null });
+    expect(StemLogic.gainFor({ lufs: -30, peakDb: 0.5 }, -6, { mode: 'peak' })).toEqual({ gain: -6.5, limit: null });
+  });
+});
