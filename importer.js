@@ -72,7 +72,7 @@ const StemImport = {
       if (!StemLogic.ANALYZABLE_EXT.test(path)) return { decoded: null, analysis: { verdict: 'unknown' } };
       try {
         const decoded = StemLogic.decode(await read(path));
-        return { decoded, analysis: StemLogic.analyze(decoded) };
+        return { decoded, analysis: StemLogic.analyze(decoded), fingerprint: StemLogic.fingerprint(decoded) };
       } catch (e) {
         return { decoded: null, analysis: { verdict: 'unknown' }, error: e.message };
       }
@@ -98,13 +98,16 @@ const StemImport = {
         seconds: Math.max(l.decoded.frames, r.decoded.frames) / l.decoded.sampleRate,
         verdict: 'pair',
         silent: l.analysis.verdict === 'silent' && r.analysis.verdict === 'silent',
+        fingerprint: `${l.fingerprint}.${r.fingerprint}`,
         action: 'merge',
-        actions: ['merge', 'split'],
+        actions: ['merge', 'split', 'skip'],
         category: AddOnLogic.categoryFromName(p.name),
       });
     }
     for (const path of singles) items.push(StemImport.fileItem(path, await info(path), meta, settings));
-    return items.sort((a, b) => StemLogic.naturalCompare(a.paths[0], b.paths[0]));
+    items.sort((a, b) => StemLogic.naturalCompare(a.paths[0], b.paths[0]));
+    StemImport.markChecks(items);
+    return items;
   },
 
   fileItem(path, x, meta, settings) {
@@ -118,9 +121,10 @@ const StemImport = {
       ...m,
       verdict,
       silent: verdict === 'silent',
+      fingerprint: x.fingerprint ?? null,
       error: x.error,
       action: x.decoded ? StemLogic.defaultAction(verdict, settings) : 'keep',
-      actions: x.decoded ? StemLogic.actionsFor(m.channels) : ['keep'],
+      actions: [...(x.decoded ? StemLogic.actionsFor(m.channels) : ['keep']), 'skip'],
       category: AddOnLogic.categoryFromName(StemLogic.stem(path)),
     };
   },
@@ -133,8 +137,61 @@ const StemImport = {
     return tracks.filter((t) => t.item?.silent).map((t) => ({ name: t.item.name, trackId: t.trackId }));
   },
 
+  /**
+   * Checks before import, marked on the items: `duplicateOf` (the name of the item with the
+   * same audio that is kept, the shortest name; the copy is set to "Don't import"), and `rateOff` (a sample rate other than
+   * the one most stems have, or `sessionRate` when given). Silent files are never duplicates.
+   * -> { rate, fromSession, duplicates: [item], rateOff: [item] }
+   */
+  markChecks(items, { sessionRate = null } = {}) {
+    // Of each set with the same audio, the shortest name is kept ("Kick" over "Kick copy").
+    const sets = new Map();
+    for (const it of items) {
+      delete it.duplicateOf;
+      if (!it.fingerprint || it.silent || it.fingerprint.includes('null')) continue;
+      sets.set(it.fingerprint, [...(sets.get(it.fingerprint) ?? []), it]);
+    }
+    for (const set of sets.values()) {
+      if (set.length < 2) continue;
+      const keep = set.reduce((a, b) => (b.name.length < a.name.length ? b : a));
+      for (const it of set) {
+        if (it === keep) continue;
+        it.duplicateOf = keep.name;
+        if (!it.checked) it.action = 'skip'; // once; the user can change it back
+      }
+    }
+    const counts = new Map();
+    for (const it of items) if (it.sampleRate) counts.set(it.sampleRate, (counts.get(it.sampleRate) ?? 0) + 1);
+    const majority = [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null;
+    const rate = sessionRate || majority;
+    for (const it of items) {
+      it.rateOff = !!(rate && it.sampleRate && it.sampleRate !== rate);
+      it.checked = true;
+    }
+    return { rate, fromSession: !!sessionRate, duplicates: items.filter((i) => i.duplicateOf), rateOff: items.filter((i) => i.rateOff) };
+  },
+
+  /**
+   * The session's sample rate, if LUNA's session node carries one (not typed by the SDK: any
+   * numeric property named like "sample rate"), else null.
+   */
+  async sessionSampleRate(luna, session) {
+    try {
+      const props = await luna.raw.get(session.path, { properties: true, children: false, commands: false });
+      const all = props?.properties ?? props ?? {};
+      for (const [k, v] of Object.entries(all)) {
+        const value = v && typeof v === 'object' && 'value' in v ? v.value : v;
+        if (/sample_?rate/i.test(k) && Number(value) > 0) return Number(value);
+      }
+    } catch {
+      /* not readable */
+    }
+    return null;
+  },
+
   /** Does this item need the add-on to write new audio? */
   converts(item) {
+    if (item.action === 'skip') return false;
     return item.kind === 'pair' ? item.action === 'merge' : item.action !== 'keep';
   },
 
@@ -209,6 +266,7 @@ const StemImport = {
     const done = [];
     const failed = [];
     const viaLuna = []; // { item, track } imported by LUNA, converted ones still to swap
+    items = items.filter((item) => item.action !== 'skip'); // "Don't import"
 
     // 1. Bring every file in.
     for (let i = 0; i < items.length; i++) {

@@ -167,7 +167,7 @@
   }
 
   /** How much each category's chords count toward the key. Drums, perc and fx say nothing. */
-  const KEY_WEIGHTS = { keys: 2, guitars: 2, synths: 2, strings: 2, bass: 1.5, vocals: 1, drums: 0, perc: 0, fx: 0 };
+  const KEY_WEIGHTS = { keys: 2, guitars: 2, synths: 2, strings: 2, bass: 1.5, vocals: 1, drums: 0, perc: 0, fx: 0, refs: 0 };
 
   /**
    * Estimate the song's key from detected chords.
@@ -238,7 +238,8 @@
   // ---- Tempo --------------------------------------------------------------------------------
 
   /** How much each category's tempo counts. Drums decide; bass and the rest only help. */
-  const TEMPO_WEIGHTS = { drums: 6, perc: 4, bass: 1, guitars: 0.5, keys: 0.5, synths: 0.5, strings: 0.25, vocals: 0.5, fx: 0 };
+  // Reference mixes count for nothing: a demo or rough mix can be another tempo or key.
+  const TEMPO_WEIGHTS = { drums: 6, perc: 4, bass: 1, guitars: 0.5, keys: 0.5, synths: 0.5, strings: 0.25, vocals: 0.5, fx: 0, refs: 0 };
   // Sustained stems answer these whatever the song's tempo (measured at 100 and 120 BPM).
   const NOISE_BANDS = [[36.5, 39.5], [41.5, 44.5], [55.5, 58.5]];
   const isNoise = (bpm) => NOISE_BANDS.some(([lo, hi]) => bpm >= lo && bpm <= hi);

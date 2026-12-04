@@ -103,8 +103,16 @@ buttons for the words in its name, for example "Little Diddys" moved to BGVs off
 track elsewhere), so the next mix sorts it for you. Learned keywords are ordinary rules on
 the Presets tab: edit or delete them there. Nothing is learned without a click.
 
-Imported stems with no audio at all (silent from start to end) are flagged on the Import
-tab, and a warning after the import lists them, with a button that selects them in LUNA.
+**Checks before import.** The Import tab flags stems with no audio at all (silent from
+start to end), stems at another sample rate than the rest, and files with the same audio as
+another (the copy is set to **Don't import**, which every stem's menu now offers). After the
+import, a warning lists the silent stems (and, when LUNA reports the session's sample rate,
+stems at another rate), with a button that selects them in LUNA.
+
+**Reference mixes.** A rough mix, client mix, master, mixdown, demo or "ref" goes to the
+session's Ref folder, or to a new **Reference** folder that starts muted, so it never plays
+along with the mix. A name that also says an instrument ("Ref Vox") is that instrument.
+Settings > Sorting turns this off or renames the folder.
 
 - **Select** with click, Shift-click (range) and Cmd-click (add/remove), the row checkboxes,
   or a group's checkbox. With **Sync selection with LUNA** on, selecting here selects those

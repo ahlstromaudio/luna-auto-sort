@@ -105,6 +105,49 @@ describe('stems with no audio', () => {
   }, 30000);
 });
 
+describe('checks before import', () => {
+  const at = (rate, data) => S.encodeWav({ sampleRate: rate, channels: data.length, bits: 24, float: false, frames: data[0].length, data });
+  const CHK = {
+    '/stems/Kick.wav': wav([sine(N, 60)]),
+    '/stems/Kick copy.wav': wav([sine(N, 60)]), // the same audio again
+    '/stems/Snare.wav': wav([sine(N, 200)]),
+    '/stems/Hat.wav': at(44100, [sine(44100, 6000)]),
+    '/stems/Gap.wav': wav([new Float32Array(N)]),
+    '/stems/Gap 2.wav': wav([new Float32Array(N)]), // silent twice: not called duplicates
+  };
+  const readChk = async (p) => CHK[p];
+
+  it('marks a duplicate (set to skip) and a sample rate the other stems lack', async () => {
+    const items = await I.analyze(Object.keys(CHK), { read: readChk });
+    const by = Object.fromEntries(items.map((i) => [i.name, i]));
+    expect(by['Kick copy']).toMatchObject({ duplicateOf: 'Kick', action: 'skip' });
+    expect(by.Kick.duplicateOf).toBeUndefined();
+    expect(by['Gap 2'].duplicateOf).toBeUndefined();
+    expect(items.filter((i) => i.rateOff).map((i) => i.name)).toEqual(['Hat']);
+    expect(by.Kick.actions).toContain('skip');
+    // Against a 44.1 kHz session, the 48 kHz stems are the odd ones; a choice made stays.
+    by['Kick copy'].action = 'keep';
+    const r = I.markChecks(items, { sessionRate: 44100 });
+    expect(r).toMatchObject({ rate: 44100, fromSession: true });
+    expect(r.rateOff.map((i) => i.name).sort()).toEqual(['Gap', 'Gap 2', 'Kick', 'Kick copy', 'Snare']);
+    expect(by['Kick copy'].action).toBe('keep');
+  });
+
+  it("doesn't import what's set to \"Don't import\"", async () => {
+    const { session } = await connected();
+    const items = await I.analyze(Object.keys(CHK), { read: readChk });
+    const { tracks } = await I.run(session, items, { method: 'direct', read: readChk, startTick: 0 });
+    expect(tracks.map((t) => t.item.name).sort()).toEqual(['Gap', 'Gap 2', 'Hat', 'Kick', 'Snare']);
+    expect(I.converts(items.find((i) => i.name === 'Kick copy'))).toBe(false);
+  }, 30000);
+
+  it('reads a sample rate from the session node when LUNA has one', async () => {
+    const fake = (props) => ({ raw: { get: async () => props } });
+    expect(await I.sessionSampleRate(fake({ properties: { sample_rate: { value: 96000 } } }), { path: '/sessions/x' })).toBe(96000);
+    expect(await I.sessionSampleRate(fake({ properties: { name: { value: 'x' } } }), { path: '/sessions/x' })).toBe(null);
+  });
+});
+
 describe('LUNA import', () => {
   it('keeps LUNA-imported tracks and swaps converted ones in with LUNA\'s name and color', async () => {
     const { engine, session } = await connected();

@@ -241,6 +241,25 @@ const StemLogic = {
     return 'keep';
   },
 
+  /**
+   * A short digest of decoded audio (channels, length, rate and about 4096 samples per channel
+   * at 16-bit precision), so two files with the same audio under different names can be found.
+   * Not a file id: different files that decode the same give the same digest.
+   */
+  fingerprint(decoded) {
+    if (!decoded) return null;
+    let h = 2166136261;
+    const mix = (x) => {
+      h = Math.imul(h ^ (x | 0), 16777619) >>> 0;
+    };
+    mix(decoded.channels);
+    mix(decoded.frames);
+    mix(decoded.sampleRate);
+    const step = Math.max(1, Math.floor(decoded.frames / 4096));
+    for (const ch of decoded.data) for (let i = 0; i < ch.length; i += step) mix(Math.round(ch[i] * 32767));
+    return h.toString(36);
+  },
+
   /** Which actions make sense for a file with these channels. */
   actionsFor(channels) {
     if (channels === 1) return ['keep', 'stereo'];
@@ -357,6 +376,7 @@ const StemLogic = {
     stereo: 'Stereo (dual mono)',
     merge: 'Merge to stereo',
     split: 'Keep as two monos',
+    skip: "Don't import",
   },
 };
 

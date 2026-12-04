@@ -40,6 +40,8 @@ function loadSettings() {
     groupPerFolder: false, groupAttributes: ['mix', 'edit'], cleanOnImport: false, cleanWords: '',
     // Track order inside folders. `trackOrder` null = the built-in order (AddOnLogic.TRACK_ORDER_TEXT).
     orderTracks: true, trackOrder: null, sectionOrder: null,
+    // Reference mixes into the session's Ref folder, else a new muted one with this name.
+    references: true, referenceFolder: 'Reference',
   };
   let s = base;
   try {
@@ -107,6 +109,7 @@ const rowOpts = () => ({
   analysis: tracker?.analysis() ?? {},
   instrumentMap: settings.instrumentMap ?? {},
   minConfidence: settings.minInstrumentConfidence ?? 50,
+  referenceDest: settings.references !== false && session ? L().referenceFolder(session, (settings.referenceFolder || '').trim() || 'Reference') : null,
 });
 
 // ---- Header: preset picker ------------------------------------------------------------------
@@ -256,7 +259,7 @@ function render() {
       }
       const dest = tr.querySelector('.dest');
       dest.innerHTML = destHtml;
-      dest.options[0].textContent = r.rule !== null ? `Rule ${r.rule + 1}: ${r.dest}` : 'No rule';
+      dest.options[0].textContent = r.rule !== null ? `Rule ${r.rule + 1}: ${r.dest}` : r.reference ? `Reference mix: ${r.dest}` : 'No rule';
       dest.value = r.manual ? (r.dest ?? '') : '__rule';
       dest.onchange = () => setDestination(targetIds(r.id), dest.value);
       if (learnFor.has(r.id)) renderLearn(tr.querySelector('.learn'), r, preset, opts);
@@ -935,17 +938,33 @@ const fmtInfo = (it) => {
   return `${ch} · ${Math.round(it.sampleRate / 100) / 10} kHz · ${it.bits}-bit · ${it.seconds >= 60 ? `${Math.floor(it.seconds / 60)}:${String(Math.round(it.seconds % 60)).padStart(2, '0')}` : `${it.seconds.toFixed(1)} s`}`;
 };
 
+const khz = (rate) => `${Math.round(rate / 100) / 10} kHz`;
+
+/** The Import tab's warnings for one stem: no audio, same audio as another, an odd sample rate. */
+function stemWarnings(it, rate) {
+  return [
+    it.silent ? '⚠ No audio' : null,
+    it.duplicateOf ? `⚠ Same audio as ${it.duplicateOf}` : null,
+    it.rateOff && rate ? `⚠ ${khz(it.sampleRate)}, the others are ${khz(rate)}` : null,
+  ].filter(Boolean);
+}
+
+/** Stems that will be imported (not set to "Don't import"). */
+const toImport = () => importItems.filter((it) => it.action !== 'skip');
+
 function renderImport() {
   const body = $('importRows');
   body.innerHTML = '';
+  const chk = StemImport.markChecks(importItems); // idempotent; marks duplicates and odd rates
   for (const it of importItems) {
     const tr = document.createElement('tr');
-    tr.className = it.silent ? 'silent' : StemImport.converts(it) ? 'converts' : '';
+    const warn = stemWarnings(it, chk.rate);
+    tr.className = it.action === 'skip' ? 'skipped' : warn.length ? 'silent' : StemImport.converts(it) ? 'converts' : '';
     tr.innerHTML = `<td class="name"></td><td class="fmt"></td><td class="verdict"></td><td><select class="act"></select></td><td class="guess"></td>`;
     tr.querySelector('.name').textContent = it.name;
     tr.querySelector('.name').title = it.paths.join('\n');
     tr.querySelector('.fmt').textContent = fmtInfo(it);
-    tr.querySelector('.verdict').textContent = it.error ? `Couldn't read: ${it.error}` : it.silent ? '⚠ No audio' : StemLogic.VERDICT_LABEL[it.verdict];
+    tr.querySelector('.verdict').textContent = it.error ? `Couldn't read: ${it.error}` : (it.silent ? warn : [StemLogic.VERDICT_LABEL[it.verdict], ...warn]).join(' · ');
     const act = tr.querySelector('.act');
     act.innerHTML = it.actions.map((a) => `<option value="${a}">${StemLogic.ACTION_LABEL[a]}</option>`).join('');
     act.value = it.action;
@@ -954,14 +973,28 @@ function renderImport() {
     tr.querySelector('.guess').textContent = it.category ? L().category(it.category).folder : '';
     body.appendChild(tr);
   }
-  const n = importItems.length;
+  const n = toImport().length;
   const conv = importItems.filter(StemImport.converts).length;
-  const silentN = importItems.filter((it) => it.silent).length;
   $('importGo').disabled = !n || importing || !session;
   $('importGo').textContent = n ? `Import ${plural(n, 'stem')}` : 'Import';
-  $('importSummary').textContent = n ? `${plural(n, 'stem')}${conv ? `, ${conv} converted` : ''}${silentN ? `, ${silentN} with no audio` : ''}. ${importRouteText()}` : '';
-  $('importEmpty').hidden = n > 0;
+  $('importSummary').textContent = importItems.length ? `${plural(n, 'stem')}${conv ? `, ${conv} converted` : ''}${checkCounts(chk)}. ${importRouteText()}` : '';
+  $('importEmpty').hidden = importItems.length > 0;
   renderNewMix();
+}
+
+/** ", 1 with no audio, 1 duplicate not imported, 2 at 44.1 kHz" for the stem counts. */
+function checkCounts(chk) {
+  const silentN = importItems.filter((it) => it.silent && it.action !== 'skip').length;
+  const dupes = chk.duplicates.filter((it) => it.action === 'skip').length;
+  const skipped = importItems.filter((it) => it.action === 'skip').length - dupes;
+  const odd = chk.rateOff.filter((it) => it.action !== 'skip');
+  const rates = [...new Set(odd.map((it) => khz(it.sampleRate)))].join(' / ');
+  return [
+    silentN ? `, ⚠ ${silentN} with no audio` : '',
+    dupes ? `, ${plural(dupes, 'duplicate')} not imported` : '',
+    skipped ? `, ${skipped} set to not import` : '',
+    odd.length ? `, ⚠ ${odd.length} at ${rates}` : '',
+  ].join('');
 }
 
 function importRouteText() {
@@ -970,7 +1003,7 @@ function importRouteText() {
   return `${how}, ${where}${settings.cleanOnImport ? ', names cleaned up' : ''}${settings.sortAfterImport ? `, then sorted${settings.groupPerFolder ? ' and grouped' : ''}` : ''}.`;
 }
 
-/** Import `items` into the bound session. -> { ids, silent: [{ name, trackId }], failed: [{ name, error }] } */
+/** Import `items` into the bound session. -> { ids, silent: [{ name, trackId }], rateOff: { rate, tracks }, failed: [{ name, error }] } */
 async function importStems(items, { onStatus = importStatus, clean = settings.cleanOnImport ? {} : null } = {}) {
   const startTick = settings.placeAt === 'playhead' ? (session.transport.playStart.value ?? 0) : 0;
   const { tracks, failed } = await StemImport.run(session, items, {
@@ -1002,7 +1035,13 @@ async function importStems(items, { onStatus = importStatus, clean = settings.cl
   const silent = StemImport.silentTracks(tracks)
     .filter((x) => session.tracks.byId(x.trackId))
     .map((x) => ({ ...x, name: session.tracks.byId(x.trackId).name.value || x.name }));
-  return { ids, silent, failed: failed.map((f) => ({ name: f.item.name, error: L().explainError(f.error), item: f.kept ? null : f.item })) };
+  // Stems whose sample rate differs from the session's, when LUNA tells us the session's.
+  const sessionRate = await StemImport.sessionSampleRate(luna, session);
+  const rateOff = {
+    rate: sessionRate,
+    tracks: sessionRate ? tracks.filter((t) => t.item.sampleRate && t.item.sampleRate !== sessionRate && session.tracks.byId(t.trackId)).map((t) => ({ trackId: t.trackId, name: session.tracks.byId(t.trackId).name.value || t.item.name, rate: t.item.sampleRate })) : [],
+  };
+  return { ids, silent, rateOff, failed: failed.map((f) => ({ name: f.item.name, error: L().explainError(f.error), item: f.kept ? null : f.item })) };
 }
 
 /** Wait until LUNA has analyzed (or recolored) the tracks `ids`, or the wait runs out. Both import routes. */
@@ -1026,12 +1065,12 @@ async function waitForDetection(ids, { onStatus = importStatus } = {}) {
 }
 
 async function runImport() {
-  if (!session || importing || !importItems.length) return;
+  if (!session || importing || !toImport().length) return;
   importing = true;
   renderImport();
-  working({ title: `Importing ${plural(importItems.length, 'stem')}`, step: settings.sortAfterImport ? 'Import, wait for LUNA\'s analysis, then sort' : 'Import' });
+  working({ title: `Importing ${plural(toImport().length, 'stem')}`, step: settings.sortAfterImport ? 'Import, wait for LUNA\'s analysis, then sort' : 'Import' });
   try {
-    const { ids, failed, silent } = await importStems(importItems);
+    const { ids, failed, silent, rateOff } = await importStems(importItems);
     const retry = failed.filter((f) => f.item).map((f) => f.item);
     const failedText = failed.length ? ` ${plural(failed.length, 'stem')} failed: ${failed.map((f) => `${f.name}: ${f.error}`).join('; ')}.${retry.length ? ` ${retry.length === 1 ? "It's" : "They're"} still listed on the Import tab to try again.` : ''}` : '';
     if (settings.sortAfterImport && ids.length) {
@@ -1051,7 +1090,7 @@ async function runImport() {
     renderImport();
     renderNewMix();
     showTab('sort');
-    warnSilent(silent);
+    warnAfterImport({ silent, rateOff });
   } catch (e) {
     importStatus(`Import failed: ${e.message}`, 'err');
   } finally {
@@ -1432,11 +1471,10 @@ function renderNewMix() {
   $('nmPreview').textContent = name || '(type a song name)';
   $('nmDir').textContent = nmDir ?? "LUNA's default session folder";
   $('nmDefaultDir').disabled = !nmDir;
-  const n = importItems.length;
+  const n = toImport().length;
   const conv = importItems.filter(StemImport.converts).length;
-  const silentN = importItems.filter((it) => it.silent).length;
-  $('nmStems').textContent = n ? `${plural(n, 'stem')}${conv ? `, ${conv} to convert` : ''}${silentN ? `, ⚠ ${silentN} with no audio` : ''}` : 'none chosen';
-  $('nmReview').disabled = !n;
+  $('nmStems').textContent = importItems.length ? `${plural(n, 'stem')}${conv ? `, ${conv} to convert` : ''}${checkCounts(StemImport.markChecks(importItems))}` : 'none chosen';
+  $('nmReview').disabled = !importItems.length;
   const presets = $('nmPreset');
   const want = nm().preset;
   presets.innerHTML = `<option value="">The template's preset (else built from its folders)</option>` + settings.presets.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
@@ -1548,7 +1586,7 @@ async function createMix() {
   const resume = nmStopped;
   const t = resume?.template ?? nmTemplates.find((x) => x.uid === $('nmTemplate').value);
   const name = resume?.report.name ?? nmName();
-  if (!t || !name || (!importItems.length && !resume)) return renderNewMix();
+  if (!t || !name || (!toImport().length && !resume)) return renderNewMix();
   const opts = nm();
   newMixRunning = true;
   $('nmReport').hidden = true;
@@ -1610,30 +1648,43 @@ async function createMix() {
   say(result.ok ? `Created "${name}".` : `New Mix stopped: ${result.error}`, result.ok ? 'ok' : 'err');
   renderNewMix();
   // Warn once, right after the stems came in (not again on a Continue past the import).
-  if (result.steps?.find((x) => x.id === 'import')?.status === 'done' && !resume?.steps?.find((x) => x.id === 'import' && x.status === 'done')) warnSilent(result.report.silent);
+  if (result.steps?.find((x) => x.id === 'import')?.status === 'done' && !resume?.steps?.find((x) => x.id === 'import' && x.status === 'done')) warnAfterImport(result.report);
 }
 
 /**
- * Pop up a warning about imported stems whose file had no audio, with a button that selects
- * those tracks in LUNA (to check or delete them; Auto Sort never deletes a user's track).
+ * After an import, pop up what needs a look: stems with no audio, and stems whose sample rate
+ * differs from the session's. "Select them in LUNA" selects those tracks (to check or delete
+ * them; Auto Sort never deletes a user's track).
  */
-function warnSilent(silent) {
-  const list = (silent ?? []).filter((x) => session?.tracks.byId(x.trackId));
-  if (!list.length) return;
-  $('noticeTitle').textContent = list.length === 1 ? '1 stem has no audio' : `${list.length} stems have no audio`;
-  $('noticeText').textContent = `${list.length === 1 ? 'This file was' : 'These files were'} silent from start to end (below −80 dBFS), so ${list.length === 1 ? 'it was' : 'they were'} probably bounced empty. ${list.length === 1 ? "It's" : "They're"} in the session anyway:`;
-  $('noticeList').innerHTML = '';
-  for (const x of list) {
-    const li = document.createElement('li');
-    li.textContent = x.name;
-    $('noticeList').appendChild(li);
-  }
+function warnAfterImport({ silent = [], rateOff = null } = {}) {
+  const live = (list) => (list ?? []).filter((x) => session?.tracks.byId(x.trackId));
+  const quiet = live(silent);
+  const odd = live(rateOff?.tracks);
+  if (!quiet.length && !odd.length) return;
+  const body = $('noticeBody');
+  body.innerHTML = '';
+  const section = (text, items) => {
+    const p = document.createElement('p');
+    p.textContent = text;
+    const ul = document.createElement('ul');
+    for (const x of items) {
+      const li = document.createElement('li');
+      li.textContent = x.rate ? `${x.name} (${khz(x.rate)})` : x.name;
+      ul.appendChild(li);
+    }
+    body.append(p, ul);
+  };
+  const one = (list) => list.length === 1;
+  if (quiet.length) section(`${one(quiet) ? 'This file was' : 'These files were'} silent from start to end (below −80 dBFS), so ${one(quiet) ? 'it was' : 'they were'} probably bounced empty. ${one(quiet) ? "It's" : "They're"} in the session anyway:`, quiet);
+  if (odd.length) section(`${one(odd) ? 'This stem has' : 'These stems have'} a different sample rate from the session's ${khz(rateOff.rate)}. Check how LUNA brought ${one(odd) ? 'it' : 'them'} in, or ask for files at ${khz(rateOff.rate)}:`, odd);
+  $('noticeTitle').textContent = [quiet.length ? `${plural(quiet.length, 'stem')} with no audio` : '', odd.length ? `${plural(odd.length, 'stem')} at another sample rate` : ''].filter(Boolean).join(', ');
+  const list = [...quiet, ...odd];
   const close = () => { $('notice').hidden = true; };
   $('noticeOk').onclick = close;
   $('noticeSelect').onclick = async () => {
     close();
     try {
-      await session.selectTimeline({ tracks: list.map((x) => x.trackId).filter((id) => session.tracks.byId(id)) });
+      await session.selectTimeline({ tracks: [...new Set(list.map((x) => x.trackId))].filter((id) => session.tracks.byId(id)) });
     } catch (e) {
       say(`Couldn't select them: ${e.message}`, 'warn');
     }
@@ -1800,6 +1851,9 @@ function bindControls() {
   };
   check('auto', 'auto', () => { resetDetector(); $('autoStatus').textContent = ''; });
   check('includeFoldered', 'includeFoldered', render);
+  check('references', 'references', render);
+  $('referenceFolder').value = settings.referenceFolder ?? 'Reference';
+  $('referenceFolder').onchange = () => { settings.referenceFolder = $('referenceFolder').value.trim() || 'Reference'; $('referenceFolder').value = settings.referenceFolder; saveSettings(); render(); };
   check('teach', 'teach');
   check('colorTracks', 'colorTracks');
   check('recolorOnCategory', 'recolorOnCategory');
@@ -1840,7 +1894,7 @@ function bindControls() {
       settings[key] = $(id).value;
       saveSettings();
       // New stereo rules apply to stems already listed.
-      for (const it of importItems) if (it.kind === 'file' && it.channels) it.action = StemLogic.defaultAction(it.verdict, stemSettings());
+      for (const it of importItems) if (it.kind === 'file' && it.channels && it.action !== 'skip') it.action = StemLogic.defaultAction(it.verdict, stemSettings());
       renderImport();
     };
   }

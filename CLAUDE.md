@@ -40,7 +40,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 213 passing
+   npm test                                  # expect 234 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
@@ -98,7 +98,7 @@ Scripts are classic `<script>` tags that set globals (`AddOnPrefs`, `AddOnLogic`
 ## How it works
 
 **Classification** (`classify`, 0.5). Each track gets a category (drums, perc, bass, guitars, keys, synths,
-strings, vocals, fx). First match wins:
+strings, vocals, fx, refs for reference mixes). First match wins:
 1. a category saved in the session (set by the user, or recorded by a sort before it recolored the track), via `saved`;
 2. a **clear name**, a word in `NAME_RULES`, via `name`;
 3. **LUNA's opinion** (`lunaOpinion`): the track's `instrumentDetermined`, via `luna`, else the file's `analysis.instrument` at or above `minInstrumentConfidence` (0–100, default 50), via `analysis`. Labels map through `INSTRUMENT_MAP`, overridden by `settings.instrumentMap`;
@@ -145,6 +145,14 @@ A rule is `{ category?, keywords?, color?, dest }`, and every condition it sets 
 **Learning keywords** (2026-12-04, idea 7): a track the user puts somewhere the rules don't gets "Learn:" buttons in its Destination cell, one per word worth learning (`learnableWords`: no numbers, 1–2 letter words, instrument/descriptor/sub-type words, bounce words, section words, `LEARN_SKIP`; words fewer other tracks use first, at most 3).
 - Two triggers (`learnFor` in main.js, per session): a destination picked in the menu, or a move in LUNA. Moves are noticed by `noticeMovesInLuna` on each render: `placed` holds the folder each track was in when last seen, and after a sort the folder Auto Sort **sent** it to (LUNA's pushes can land after the sort returns, so they must not look like the user's). Skipped while sorting, importing or running New Mix.
 - `suggestKeywords` → `learnKeyword` (pure, returns a new preset): the word leaves rules that send it elsewhere (`movedFrom`, so learning also moves a keyword), joins the first rule for that folder that would then take the track (keyword rules first; folders compared resolved, so "BGVs" = "Vocals/BGVs"), else a new keyword-only rule (first in a 'top' preset, else next to its folder's rules or last). Only offered when the track would then really go there. Nothing changes without a click; the rule is an ordinary one on the Presets tab, to edit or delete.
+
+**Reference mixes** (2026-12-04): a 10th category, `refs` ("Reference", gray). `REF_STRONG` phrases (reference, rough mix, client mix, full/stereo mix, 2 mix, premaster, mastered, mixdown, vocal up/down) win even over an instrument word; `REF_WEAK` words (ref, rough, demo, master, mix) decide only when no instrument word does ("Ref Vox" is a vocal; "Instrumental" is not a reference, since clients send beats that way). No preset rule needed: a reference no rule takes goes to `referenceDest` = `referenceFolder(session)` (the shallowest folder named Ref/Refs/Reference) else Settings' name (default "Reference"); `row.reference`, never "missing". A folder Auto Sort makes for references is muted (`loadStrip()` then `mute.real.set(true)`, its own undo step); a template's own Ref folder is left as it is. Only Ref-named folders count as reference folders in "Build from this session's folders" and folder colors (so "MIX BUS" and "MASTER" don't). Name cleanup keeps "Master"/"Mixdown" on a reference. Tempo and key weights 0. Settings > Sorting has the switch and the folder name.
+
+**Import checks** (2026-12-04): `StemImport.markChecks(items, { sessionRate })`, run after analysis and on every Import-tab render (idempotent):
+- **Duplicates**: `StemLogic.fingerprint(decoded)` (channels, frames, rate, ~4096 samples per channel at 16 bits). Of a set with the same audio the shortest name is kept; the others get `duplicateOf` and "Don't import" once (`checked`), which the user can change. Silent files are never duplicates.
+- **Sample rate**: `rateOff` against the stems' most common rate (before import; New Mix's session doesn't exist yet). After import, `StemImport.sessionSampleRate` looks for a numeric `sample_rate`-like property on the session node (`raw.get`; **not typed, not yet seen in LUNA**) and, if found, the pop-up and New Mix report list stems at another rate.
+- **"Don't import"** (`skip`) is now an action on every stem; `run` leaves those out, `converts` is false for them, and the counts and buttons count only stems to import.
+- The after-import pop-up is now `warnAfterImport({ silent, rateOff })` with a section each.
 
 **Teaching colors** (`teachableColors`). A category correction teaches the track's color only when:
 - the color isn't learned yet,
@@ -333,6 +341,7 @@ Use the `verify-add-on` skill. In order:
 19. Is one undo step per rename acceptable, or should cleanup use `name.set` in one transaction (losing the user-name mark)?
 20. Track order: does a sort put the drums in Kick, Snare, Hat, Toms, OH, Room order in real LUNA, still as one undo step? How long do 56 single-track moves take compared with the old batched move?
 21. Learning keywords: after dragging an unsorted stem into a folder in LUNA, do the Learn buttons appear on its row (the window re-renders on `folderUid` changes)? After a big sort or a New Mix, do any rows show Learn buttons the user didn't cause (late pushes, or Cmd+Z of a sort counting as moves)?
+22. Import checks and references: does LUNA's session node have a sample-rate property (Inspect, or `raw.get` of the session)? If not, the after-import rate check never shows. Does muting a new Reference folder with `mute.real.set(true)` show as muted in LUNA, and do its tracks stay silent? Are real reference file names caught, and do any stems get taken for references by mistake ("mix" and "master" are weak words)?
 
 ## Conventions
 
@@ -354,11 +363,11 @@ Use the `verify-add-on` skill. In order:
 ## Ideas not built yet
 
 1. Gain staging on import (clip gain to a target peak or RMS).
-2. ~~Warn about silent stems~~ Built (pop-up after import). Still open: skip or park them; flag duplicates and sample-rate mismatches with the session.
+2. ~~Warn about silent stems~~, ~~duplicates and sample rates~~ Built ("Don't import" covers skipping). Still open: a "Silent" folder to park them.
 3. ~~Name cleanup~~ Built in 0.5.
 4. ~~Track order inside folders~~ Built (one order in Settings, not per preset). Still open: place late arrivals among a folder's existing tracks instead of after them.
 5. ~~Missing-stem check~~ Built in 0.5 (New Mix report).
-6. References ("Ref", "Mix", "Rough") into a muted reference folder.
+6. ~~References into a muted reference folder~~ Built (2026-12-04).
 7. ~~Learn keywords from corrections~~ Built (2026-12-04).
 8. ~~The add-on's own instrument classifier~~ Not needed: LUNA analyzes files on the direct route too.
 9. ~~A LUNA track group per folder~~ Built in 0.5.

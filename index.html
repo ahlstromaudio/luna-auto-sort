@@ -91,6 +91,8 @@
     #importRows .fmt, #importRows .guess { color: #888; white-space: nowrap; }
     #importRows tr.converts .verdict { color: var(--accent); }
     #importRows tr.silent .verdict { color: #e8b44a; font-weight: 600; }
+    #importRows tr.skipped td:not(:nth-child(4)) { opacity: .5; }
+    #importRows tr.skipped .name { text-decoration: line-through; }
     #importStatus { color: var(--accent); }
     #importStatus.err { color: #ef6b6b; } #importStatus.warn { color: #e8b44a; }
     .newmix input[type=text] { width: 180px; }
@@ -145,8 +147,9 @@
     #notice[hidden] { display: none; }
     #notice .card { background: #222; border: 1px solid #5a4a24; border-radius: 12px; padding: 20px 24px; width: min(440px, 88vw); display: flex; flex-direction: column; gap: 10px; }
     #noticeTitle { font-size: 15px; font-weight: 600; color: #e8b44a; }
-    #noticeText { color: #ccc; font-size: 12px; }
-    #noticeList { margin: 0; padding-left: 18px; max-height: 40vh; overflow: auto; color: #fff; font-size: 12px; }
+    #noticeBody { max-height: 50vh; overflow: auto; }
+    #noticeBody p { color: #ccc; font-size: 12px; margin: 0 0 4px; }
+    #noticeBody ul { margin: 0 0 10px; padding-left: 18px; color: #fff; font-size: 12px; }
     #notice .row { display: flex; gap: 8px; justify-content: flex-end; }
   </style>
 </head>
@@ -294,6 +297,7 @@
       <label><input type="checkbox" id="teach"> Changing a category teaches LUNA's color for it</label>
       <label><input type="checkbox" id="includeFoldered"> Also move tracks already in other folders</label>
       <label><input type="checkbox" id="syncSelection"> Sync selection with LUNA</label>
+      <label><input type="checkbox" id="references"> Put reference mixes (rough mix, client mix, master, demo, ref…) in the session's Ref folder, else in a new muted folder called <input type="text" id="referenceFolder" spellcheck="false" style="width: 110px"></label>
       <label>New folders are <select id="folderMode"><option value="summing">summing (act as a bus)</option><option value="container">containers (grouping only)</option></select></label>
 
       <h3>LUNA's detection</h3>
@@ -420,8 +424,7 @@
   <div id="notice" hidden role="alertdialog" aria-labelledby="noticeTitle">
     <div class="card">
       <div id="noticeTitle"></div>
-      <div id="noticeText"></div>
-      <ul id="noticeList"></ul>
+      <div id="noticeBody"></div>
       <div class="row"><button id="noticeSelect">Select them in LUNA</button><button id="noticeOk" class="primary">OK</button></div>
     </div>
   </div>

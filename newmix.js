@@ -182,7 +182,7 @@
    *         song: 'always' | 'ask' | 'never', createTimeoutMs?, resume? }
    * hooks (all async, all given the new session):
    *   bind(session)               resolves once the window shows it; may return a note
-   *   importStems(session)        -> { ids, failed: [{ name, error }], silent?: [{ name, trackId }] }
+   *   importStems(session)        -> { ids, failed: [{ name, error }], silent?: [{ name, trackId }], rateOff?: { rate, tracks } }
    *   waitDetected(session, ids)
    *   sort(session, ids)          -> { moved, unsorted: [names] }
    *   song(session, mode)         -> { tempo?, key?, note? } (mode 'always' or 'ask')
@@ -267,6 +267,7 @@
         report.imported = state.ids.length;
         report.failed = r.failed ?? [];
         report.silent = r.silent ?? [];
+        report.rateOff = r.rateOff ?? null;
         if (!state.ids.length) throw new Error(report.failed.length ? `No stem came in: ${report.failed[0].name} (${report.failed[0].error})` : 'No stems to import');
         return `${state.ids.length} stem${state.ids.length === 1 ? '' : 's'}${report.failed.length ? `, ${report.failed.length} failed` : ''}${report.silent.length ? `, ${report.silent.length} with no audio` : ''}`;
       });
@@ -318,6 +319,7 @@
       out.push(`${r.failed.length} stem${r.failed.length === 1 ? '' : 's'} didn't import. ${[...by].map(([why, names]) => `${why}: ${names.join(', ')}.`).join(' ')}${retry}`);
     }
     if (r.silent?.length) out.push(`No audio in ${r.silent.length === 1 ? 'this stem' : `these ${r.silent.length} stems`} (imported anyway): ${r.silent.map((x) => x.name).join(', ')}.`);
+    if (r.rateOff?.tracks?.length) out.push(`At another sample rate than the session's ${Math.round(r.rateOff.rate / 100) / 10} kHz: ${r.rateOff.tracks.map((x) => `${x.name} (${Math.round(x.rate / 100) / 10} kHz)`).join(', ')}.`);
     if (r.emptyFolders.length) out.push(`Template folders with no stems: ${r.emptyFolders.join(', ')}.`);
     if (r.song?.note) out.push(r.song.note);
     return out.join(' ');

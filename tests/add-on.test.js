@@ -762,3 +762,53 @@ describe('learning keywords from corrections', () => {
     expect(s.movedFrom).toEqual(['Vocals']);
   });
 });
+
+describe('reference mixes', () => {
+  it.each([
+    ['Rough Mix', 'refs'], ['Client Mix v3', 'refs'], ['Night Drive Master', 'refs'], ['Mixdown', 'refs'], ['Reference', 'refs'],
+    ['Rough Mix Vocal Up', 'refs'], ['Song Vox Up', 'refs'], ['2Mix', 'refs'], ['Demo', 'refs'], ['REF', 'refs'],
+    ['Ref Vox', 'vocals'], ['Drum Mix', 'drums'], ['Rough Gtr', 'guitars'], ['Instrumental', null], ['Mixolydian Lead Synth', 'synths'],
+  ])('%s -> %s', (name, want) => {
+    expect(logic.categoryFromName(name)).toBe(want);
+  });
+
+  it("go to the template's Ref folder when it has one, else to a new muted Reference folder", async () => {
+    const { engine, session } = await connected(['Rough Mix', 'Kick']);
+    await folders(engine, session, ['Drums']);
+    const preset = logic.normalizePreset({ name: 'T', createMissing: false, rules: [{ category: 'drums', dest: 'Drums' }] });
+    const opts = { referenceDest: logic.referenceFolder(session) };
+    expect(opts.referenceDest).toBe('Reference');
+    const plan = logic.plan(session, preset, {}, opts);
+    expect(plan.map((r) => [r.name, r.dest, r.reference])).toEqual([['Rough Mix', 'Reference', true], ['Kick', 'Drums', false]]);
+    const { created } = await logic.apply(session, plan);
+    await engine.settled();
+    expect(created).toEqual(['Reference']);
+    const ref = logic.resolvePath(session, 'Reference');
+    await ref.loadStrip();
+    expect(ref.mute.real.value).toBe(true);
+    expect(contents(session, 'Reference')).toEqual(['Rough Mix']);
+    // Without the setting (no referenceDest) a reference mix stays unsorted.
+    expect(logic.rows(session, preset).find((r) => r.name === 'Rough Mix').reference).toBe(false);
+  }, 30000);
+
+  it("uses a template's REFS folder as it is (not muted by Auto Sort), and never a MIX BUS", async () => {
+    const { engine, session } = await connected(['Client Mix', 'Kick']);
+    await folders(engine, session, ['MIX BUS', 'MIX BUS/Drums', 'REFS']);
+    expect(logic.referenceFolder(session)).toBe('REFS');
+    const built = logic.presetFromSession(session, 'Tpl');
+    expect(built.preset.rules.map((r) => [r.category, r.dest])).toEqual([['refs', 'REFS'], ['drums', 'MIX BUS/Drums']]);
+    expect(built.unmatched).toEqual(['MIX BUS']);
+    const plan = logic.plan(session, logic.normalizePreset(built.preset), {}, { referenceDest: logic.referenceFolder(session) });
+    await logic.apply(session, plan);
+    await engine.settled();
+    expect(contents(session, 'REFS')).toEqual(['Client Mix']);
+    const refs = logic.resolvePath(session, 'REFS');
+    await refs.loadStrip();
+    expect(refs.mute.real.value).toBeFalsy();
+  }, 30000);
+
+  it('name cleanup keeps "Master" on a reference mix', () => {
+    expect(logic.cleanName('Night Drive Master.wav', { song: 'Night Drive' })).toBe('Master');
+    expect(logic.cleanName('Kick Master.wav')).toBe('Kick');
+  });
+});

@@ -21,7 +21,16 @@ const CATEGORIES = [
   { id: 'strings', folder: 'Strings & Horns', color: 0xFFB08A5B },
   { id: 'vocals',  folder: 'Vocals',  color: 0xFF5CB85C },
   { id: 'fx',      folder: 'FX',      color: 0xFF9A9A9A },
+  // Reference mixes (a rough mix, the client's mix, a master): kept out of the mix, in a muted folder.
+  { id: 'refs',    folder: 'Reference', color: 0xFF6E6E6E },
 ];
+
+// Reference mixes. Strong phrases win even over an instrument word ("Rough Mix Vocal Up");
+// weak words decide only when nothing else in the name does ("Ref Vox" is a vocal).
+const REF_STRONG = /\b(references?|ref mix|rough mix|client mix|full mix|stereo mix|2 ?mix|two ?track|pre ?master|mastered|mix ?down|(vocal|vox) (up|down))\b/;
+const REF_WEAK = /\b(refs?|rough|demo|master|mix)\b/;
+// A folder for reference mixes in a template: "Ref", "REFS", "Reference", "Reference Tracks".
+const REF_FOLDER = /\b(refs?|references?)\b/;
 
 // Checked in order; the first match wins. Patterns run on a normalized name: camelCase and
 // digits split, punctuation turned to spaces, lower case ("KickIn_02" -> "kick in 02").
@@ -118,7 +127,8 @@ const DEFAULT_PRESET = {
     { category: 'vocals', keywords: 'harm, harmony, harmonies', color: null, dest: 'Vocals/Harmonies' },
     { category: 'vocals', keywords: 'adlib, ad lib', color: null, dest: 'Vocals/Adlibs' },
     { category: 'vocals', keywords: 'dbl, double, dub', color: null, dest: 'Vocals/Doubles' },
-    ...CATEGORIES.map((c) => ({ category: c.id, keywords: '', color: null, dest: c.folder })),
+    // No rule for reference mixes: they go to the session's Ref folder (Settings), see rows().
+    ...CATEGORIES.filter((c) => c.id !== 'refs').map((c) => ({ category: c.id, keywords: '', color: null, dest: c.folder })),
   ],
 };
 
@@ -185,8 +195,10 @@ const AddOnLogic = {
   nameCategory(name) {
     const n = AddOnLogic.normalizeName(name);
     if (!n) return { category: null, strong: false };
+    if (REF_STRONG.test(n)) return { category: 'refs', strong: true };
     if (/\bbass ?drum\b/.test(n)) return { category: 'drums', strong: true }; // a drum part, not a bass
     for (const [id, re] of NAME_RULES) if (re.test(n)) return { category: id, strong: true };
+    if (REF_WEAK.test(n)) return { category: 'refs', strong: true };
     for (const [id, re] of WEAK_NAME_RULES) if (re.test(n)) return { category: id, strong: false };
     return { category: null, strong: false };
   },
@@ -561,7 +573,8 @@ const AddOnLogic = {
         }
         continue;
       }
-      const cat = AddOnLogic.categoryFromName(folder.name.value);
+      let cat = AddOnLogic.categoryFromName(folder.name.value);
+      if (cat === 'refs' && !REF_FOLDER.test(leaf)) cat = null; // "MIX BUS", "MASTER" aren't for reference mixes
       if (cat) general.push({ rule: AddOnLogic.newRule({ category: cat, dest: path }), depth });
       else unmatched.push(path);
     }
@@ -616,13 +629,15 @@ const AddOnLogic = {
    * `overrides` maps a track id to a destination path you picked by hand ('' skips it).
    * `categories` maps a track id to a saved category (see classify).
    */
-  rows(session, preset, colorMap = {}, { overrides = {}, categories = {}, analysis = {}, instrumentMap = {}, minConfidence = 50 } = {}) {
+  rows(session, preset, colorMap = {}, { overrides = {}, categories = {}, analysis = {}, instrumentMap = {}, minConfidence = 50, referenceDest = null } = {}) {
     const depthOf = AddOnLogic.depthIn(session);
     return session.visibleTracks.map((t) => {
       const info = AddOnLogic.classify(t, colorMap, categories, { analysis, instrumentMap, minConfidence });
       const match = AddOnLogic.matchRule(preset, t, info, depthOf);
       const manual = Object.prototype.hasOwnProperty.call(overrides, t.id);
-      const dest = manual ? AddOnLogic.joinPath(AddOnLogic.splitPath(overrides[t.id])) || null : match ? match.rule.dest : null;
+      // A reference mix no rule takes goes to the reference folder (`referenceDest`, Settings).
+      const reference = info.category === 'refs' && !manual && !match && !!referenceDest;
+      const dest = manual ? AddOnLogic.joinPath(AddOnLogic.splitPath(overrides[t.id])) || null : match ? match.rule.dest : reference ? referenceDest : null;
       return {
         id: t.id,
         name: t.name.value ?? t.id,
@@ -636,6 +651,7 @@ const AddOnLogic = {
         lunaKnown: info.luna ? info.luna.known : AddOnLogic.instrumentCategory(analysis[t.id]?.instrument, instrumentMap).known,
         rule: manual ? null : (match?.index ?? null),
         manual,
+        reference,
         dest,
         ...(() => {
           const folder = dest ? AddOnLogic.resolvePath(session, dest) : undefined;
@@ -656,6 +672,17 @@ const AddOnLogic = {
     return AddOnLogic.rows(session, preset, colorMap, opts).filter((r) => AddOnLogic.rowStatus(r, preset, { includeFoldered }) === 'move');
   },
 
+  /**
+   * Where reference mixes go: the session's folder named like "Ref", "Refs" or "Reference"
+   * (the shallowest), else `fallback` (made, and muted, by the sort).
+   */
+  referenceFolder(session, fallback = 'Reference') {
+    const found = AddOnLogic.folderPaths(session)
+      .filter(({ folder }) => REF_FOLDER.test(AddOnLogic.normalizeName(folder.name.value)))
+      .sort((a, b) => a.depth - b.depth)[0];
+    return found ? found.path : fallback;
+  },
+
   /** 'move', 'there' (already in place), 'kept' (in another folder), 'missing', or 'none'. */
   rowStatus(row, preset, { includeFoldered = false } = {}) {
     if (!row.dest) return 'none';
@@ -666,7 +693,7 @@ const AddOnLogic = {
       if (AddOnLogic.splitPath(row.dest).length === 1 && leaf?.toLowerCase() === row.dest.toLowerCase()) return 'there';
       if (!includeFoldered && !row.manual) return 'kept';
     }
-    if (!row.destExists && !preset?.createMissing) return 'missing';
+    if (!row.destExists && !preset?.createMissing && !row.reference) return 'missing'; // the reference folder is always made
     return 'move';
   },
 
@@ -792,18 +819,26 @@ const AddOnLogic = {
    * already in the folder stay where they are.
    * Returns { moved, created, recolored }.
    */
-  async apply(session, plan, { folderMode = 'summing', colorFolders = true, colorTracks = true, trackOrder = null, sectionOrder = null } = {}) {
+  async apply(session, plan, { folderMode = 'summing', colorFolders = true, colorTracks = true, trackOrder = null, sectionOrder = null, muteNewReference = true } = {}) {
     if (plan.length === 0) return { moved: 0, created: [], recolored: 0 };
     const groups = new Map(); // lower-case dest -> { dest, ids }
     for (const r of trackOrder ? AddOnLogic.orderRows(plan, trackOrder, sectionOrder) : plan) {
       const key = AddOnLogic.joinPath(AddOnLogic.splitPath(r.dest)).toLowerCase();
-      if (!groups.has(key)) groups.set(key, { dest: r.dest, ids: [] });
+      if (!groups.has(key)) groups.set(key, { dest: r.dest, ids: [], reference: false });
       groups.get(key).ids.push(r.id);
+      if (r.reference) groups.get(key).reference = true;
     }
 
     const created = [];
     for (const g of groups.values()) {
-      g.folder = AddOnLogic.resolvePath(session, g.dest) ?? (await AddOnLogic.ensurePath(session, g.dest, { folderMode, colorFolders, created }));
+      g.folder = AddOnLogic.resolvePath(session, g.dest);
+      if (g.folder) continue;
+      g.folder = await AddOnLogic.ensurePath(session, g.dest, { folderMode, colorFolders, created });
+      // A reference folder Auto Sort just made starts muted, so a rough mix never plays along.
+      if (g.reference && muteNewReference) {
+        await g.folder.loadStrip?.();
+        await g.folder.mute.real.set(true);
+      }
     }
     // Read the existing contents before the transaction: inside it LUNA holds back updates.
     for (const g of groups.values()) {
@@ -901,7 +936,9 @@ const AddOnLogic = {
     if (cat) return cat.color;
     const sub = SUBTYPES.find((s) => s.color && s.re.test(n));
     if (sub) return sub.color;
-    const byName = CATEGORIES.find((c) => c.id === AddOnLogic.categoryFromName(name));
+    const id = AddOnLogic.categoryFromName(name);
+    if (id === 'refs' && !REF_FOLDER.test(n)) return null;
+    const byName = CATEGORIES.find((c) => c.id === id);
     return byName ? byName.color : null;
   },
 
@@ -1124,7 +1161,9 @@ const AddOnLogic = {
     for (const w of [song, artist, ...words].map((x) => String(x ?? '').trim()).filter(Boolean)) {
       s = s.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${esc(w)}(?=$|[^\\p{L}\\p{N}])`, 'giu'), '$1 ');
     }
-    for (const w of AddOnLogic.BOUNCE_WORDS) s = s.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${esc(w)}(?=$|[^\\p{L}\\p{N}])`, 'giu'), '$1 ');
+    // On a reference mix, "Master" and "Mixdown" are what it is, not bounce words.
+    const isRef = AddOnLogic.categoryFromName(original) === 'refs';
+    for (const w of AddOnLogic.BOUNCE_WORDS.filter((x) => !isRef || !/^(master|mastered|mixdown)$/.test(x))) s = s.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${esc(w)}(?=$|[^\\p{L}\\p{N}])`, 'giu'), '$1 ');
     s = s.replace(/\b\d{2,3}(\.\d+)?\s*bpm\b/gi, ' '); // "120bpm", "98.5 BPM"
     s = s.replace(/^\s*[\[(]?\d{1,3}[\])]?(?:[\s.\-]+|$)/, ''); // leading track number "03 ", "(12)", "7."
     s = s.replace(/[\s\-–—|.]+$/, '').replace(/^[\s\-–—|.]+/, ''); // separators left at the ends
