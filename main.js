@@ -539,7 +539,7 @@ async function sortNow({ ids = null, reason = 'manual', groups = settings.groupP
     if (groups && moved) {
       try {
         const g = await L().groupFolders(session, plan, { attributes: groupAttributes() });
-        const parts = [g.made.length ? `made group${g.made.length === 1 ? '' : 's'} ${g.made.join(', ')}` : '', g.updated.length ? `added to ${g.updated.join(', ')}` : ''].filter(Boolean);
+        const parts = [g.made.length ? `made group${g.made.length === 1 ? '' : 's'} ${g.made.join(', ')}` : '', g.updated.length ? `added to ${g.updated.join(', ')}` : '', g.left.length ? `took moved tracks out of ${g.left.join(', ')}` : ''].filter(Boolean);
         if (parts.length) grouped = ` Groups: ${parts.join('; ')}.`;
       } catch (e) {
         grouped = ` Couldn't make groups: ${e.message}.`;

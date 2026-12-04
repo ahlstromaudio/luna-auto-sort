@@ -40,7 +40,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 212 passing
+   npm test                                  # expect 213 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
@@ -202,7 +202,7 @@ HTML-dropped `File`s (browser only) have no path, so they are always uploaded.
 - `runImport` was split into `importStems` and `waitForDetection` for this; the Import tab uses them too.
 
 **Groups and names** (0.5 milestone 5):
-- **A group per folder** (Settings, off by default; New Mix has its own option): after a sort that moved tracks, `groupFolders` makes a group named after each destination folder holding the tracks directly inside it, with `settings.groupAttributes` (default mix + edit). A group with the folder's name (case ignored) gets only the tracks it lacks (LUNA lets a member in twice, fact 216). Each group is its own undo step; it runs after the sort's transaction.
+- **A group per folder** (Settings, off by default; New Mix has its own option): after a sort that moved tracks, `groupFolders` makes a group named after each destination folder holding the tracks directly inside it, with `settings.groupAttributes` (default mix + edit). A group with the folder's name (case ignored) gets only the tracks it lacks (LUNA lets a member in twice, fact 216). Each group is its own undo step; it runs after the sort's transaction. Tracks the sort moved also leave any group named after a folder they're no longer directly in (`left`; 2026-12-04, Connor: re-sorting a stem to another folder left it in the old folder's group). Only groups named like a folder are touched; a group emptied that way is kept, not deleted.
 - **Name cleanup** (`cleanName`): drops a file extension, a leading track number, bounce words (`BOUNCE_WORDS`), the song and artist (also run together, "MySong"), extra words from Settings, and tempo like "120bpm"; underscores become spaces; separators left at the ends go; an all-caps or all-lower name gets title case, keeping `NAME_ACRONYMS` (BGV, DBL, OH, DI…). Nothing left → the original. A trailing number stays ("Kick 2").
 - Where: Tracks tab "Clean up names…" (a before → after list with checkboxes, for the selection or every track, optional song and artist), Settings "Clean up the names of imported stems" (off), New Mix "Clean up stem names" (on, with the form's artist and song). On import it runs before detection and sorting, so the sort reads clean names.
 - Renames use `track.rename` (marked as the user's name, fact 165). It waits to show the name, so it can't go in a transaction: **one undo step per track**.

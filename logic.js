@@ -1049,7 +1049,9 @@ const AddOnLogic = {
    * named after the folder holding the tracks directly inside it, or add them to a group of
    * that name that's already there. Each group is its own undo step: LUNA's group commands
    * wait to show their result, so they can't join the sort's transaction.
-   * -> { made: [names], updated: [names] }
+   * A moved track also leaves any group named after another folder (a folder it was in before):
+   * only groups whose name is a folder's name, so the user's own groups are never touched.
+   * -> { made: [names], updated: [names], left: [names of groups tracks were taken out of] }
    */
   async groupFolders(session, plan, { attributes = ['mix', 'edit'] } = {}) {
     await session.groups.load();
@@ -1078,7 +1080,24 @@ const AddOnLogic = {
         made.push(name);
       }
     }
-    return { made, updated };
+    // Take moved tracks out of the groups of folders they're no longer directly in.
+    const moved = new Set(plan.map((r) => r.id));
+    const folderNames = new Map(); // lower-case folder name -> ids of folders with that name
+    for (const b of session.buses.items) {
+      if (!b.isFolder) continue;
+      const k = (b.name.value ?? '').toLowerCase();
+      if (k) folderNames.set(k, [...(folderNames.get(k) ?? []), b.id]);
+    }
+    const left = [];
+    for (const g of session.groups.items) {
+      const ids = folderNames.get((g.name.value ?? '').toLowerCase());
+      if (!ids) continue;
+      const out = (g.members.value ?? []).filter((id) => moved.has(id) && !ids.includes(session.tracks.byId(id)?.folderUid.value));
+      if (!out.length) continue;
+      await g.removeMembers([...new Set(out)]);
+      left.push(g.name.value);
+    }
+    return { made, updated, left };
   },
 
   // ---- Name cleanup (0.5) ------------------------------------------------------------------------

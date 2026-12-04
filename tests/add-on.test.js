@@ -556,7 +556,7 @@ describe('a group per folder', () => {
     await logic.apply(session, plan);
     await engine.settled();
     const r = await logic.groupFolders(session, plan, { attributes: ['mix', 'edit'] });
-    expect(r).toEqual({ made: ['Drums', 'Vocals'], updated: [] }); // Bass already had its track
+    expect(r).toEqual({ made: ['Drums', 'Vocals'], updated: [], left: [] }); // Bass already had its track
     await engine.settled();
     await session.groups.load();
     const g = Object.fromEntries(session.groups.items.map((x) => [x.name.value, [...(x.members.value ?? [])].sort()]));
@@ -570,7 +570,32 @@ describe('a group per folder', () => {
     expect(plan2).toHaveLength(1);
     await logic.apply(session, plan2);
     await engine.settled();
-    expect(await logic.groupFolders(session, plan2)).toEqual({ made: [], updated: ['Drums'] });
+    expect(await logic.groupFolders(session, plan2)).toEqual({ made: [], updated: ['Drums'], left: [] });
+  });
+
+  it("takes a track moved to another folder out of its old folder's group, and leaves the user's own groups alone", async () => {
+    const { engine, session } = await connected(['dd', 'bgv']);
+    engine.setValue('/sessions/abc/tracks/dd', 'name', 'Little Diddys');
+    engine.setValue('/sessions/abc/tracks/bgv', 'name', 'BGV 1');
+    await engine.settled();
+    await folders(engine, session, ['Vocals', 'Vocals/Adlibs', 'Vocals/BGVs']);
+    await session.groups.load();
+    // The first sort put the stem in Adlibs and grouped it there; the user also has a group of their own.
+    await session.moveToFolder(['dd'], logic.resolvePath(session, 'Vocals/Adlibs'));
+    await session.groups.add({ name: 'Adlibs', attributes: ['mix'], members: ['dd'] });
+    await session.groups.add({ name: 'All Vox', attributes: ['mix'], members: ['dd', 'bgv'] });
+    await engine.settled();
+    // The user picks BGVs for it and sorts again.
+    const preset = logic.normalizePreset({ name: 'T', rules: [{ category: 'vocals', keywords: 'bgv', dest: 'Vocals/BGVs' }] });
+    const plan = logic.plan(session, preset, {}, { overrides: { dd: 'Vocals/BGVs' } });
+    expect(plan.map((r) => [r.id, r.dest]).sort()).toEqual([['bgv', 'Vocals/BGVs'], ['dd', 'Vocals/BGVs']]);
+    await logic.apply(session, plan);
+    await engine.settled();
+    expect(await logic.groupFolders(session, plan)).toEqual({ made: ['BGVs'], updated: [], left: ['Adlibs'] });
+    await engine.settled();
+    await session.groups.load();
+    const g = Object.fromEntries(session.groups.items.map((x) => [x.name.value, [...(x.members.value ?? [])].sort()]));
+    expect(g).toEqual({ Adlibs: [], BGVs: ['bgv', 'dd'], 'All Vox': ['bgv', 'dd'] });
   });
 });
 
