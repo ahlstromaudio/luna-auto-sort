@@ -670,3 +670,70 @@ describe('song sections inside a slot', () => {
     expect(contents(session, 'Vocals')).toEqual(['Intro Lead', 'Verse Lead', 'Pre Lead', 'Chorus Lead']);
   }, 30000);
 });
+
+describe('learning keywords from corrections', () => {
+  const SECTIONS = logic.parseSectionOrder(logic.SECTION_ORDER_TEXT);
+
+  it.each([
+    ['Little Diddys', [], ['little', 'diddys']],
+    ['Little Diddys', ['Little Kick', 'Little Snare'], ['diddys', 'little']],
+    ['Chorus Lead Vox 2', [], []],
+    ['Vox FX Throw', [], ['throw']],
+    ['Audio 12 bounce', [], []],
+    ['DX7 Bells', [], ['bells']],
+  ])('%s (others %j) -> %j', (name, otherNames, want) => {
+    expect(logic.learnableWords(name, { sections: SECTIONS, otherNames })).toEqual(want);
+  });
+
+  async function vocalSession(names) {
+    const { engine, session } = await connected(names);
+    await folders(engine, session, ['Vocals', 'Vocals/BGVs', 'Vocals/Adlibs', 'Drums']);
+    return { engine, session };
+  }
+
+  it('makes a keyword rule when the track has no category, and the track then goes there', async () => {
+    const { session } = await vocalSession(['Little Diddys', 'Kick']);
+    const preset = logic.defaultPreset();
+    const [first, second] = logic.suggestKeywords(session, preset, 'Little Diddys', 'Vocals/BGVs', {}, { sections: SECTIONS });
+    expect([first.word, second.word]).toEqual(['little', 'diddys']);
+    expect(first).toMatchObject({ made: true, movedFrom: [] });
+    const rule = first.preset.rules.find((r) => r.id === first.ruleId);
+    expect(rule).toMatchObject({ keywords: 'little', dest: 'Vocals/BGVs', category: null });
+    expect(logic.rows(session, first.preset).find((r) => r.id === 'Little Diddys').dest).toBe('Vocals/BGVs');
+    expect(preset.rules.some((r) => r.keywords === 'little')).toBe(false); // the original is untouched
+  });
+
+  it("joins the folder's existing rule when that rule would then take the track", async () => {
+    const { session } = await vocalSession(['Little Diddys']);
+    const [s] = logic.suggestKeywords(session, logic.defaultPreset(), 'Little Diddys', 'Vocals/BGVs', {}, { categories: { 'Little Diddys': 'vocals' }, sections: SECTIONS });
+    expect(s.made).toBe(false);
+    expect(s.preset.rules.find((r) => r.id === s.ruleId).keywords).toBe('bgv, bv, backing, background, bkg, oohs, aahs, little');
+  });
+
+  it('moves a keyword out of the rule that sent the track elsewhere', async () => {
+    const { session } = await vocalSession(['Little Diddys']);
+    const preset = logic.normalizePreset({ name: 'P', rules: [{ keywords: 'diddys', dest: 'Vocals/Adlibs' }, { category: 'vocals', dest: 'Vocals' }] });
+    expect(logic.rows(session, preset)[0].dest).toBe('Vocals/Adlibs');
+    const s = logic.suggestKeywords(session, preset, 'Little Diddys', 'Vocals/BGVs', {}, { sections: SECTIONS }).find((x) => x.word === 'diddys');
+    expect(s.movedFrom).toEqual(['Vocals/Adlibs']);
+    expect(s.preset.rules[0].keywords).toBe('');
+    expect(logic.rows(session, s.preset)[0].dest).toBe('Vocals/BGVs');
+  });
+
+  it('offers nothing when the rules already send the track there, and finds bare folder names', async () => {
+    const { session } = await vocalSession(['BGV 1', 'Little Diddys']);
+    expect(logic.suggestKeywords(session, logic.defaultPreset(), 'BGV 1', 'Vocals/BGVs')).toEqual([]);
+    const preset = logic.normalizePreset({ name: 'P', rules: [{ keywords: 'bgv', dest: 'BGVs' }] });
+    const [s] = logic.suggestKeywords(session, preset, 'Little Diddys', 'Vocals/BGVs');
+    expect(s).toMatchObject({ made: false, word: 'little' }); // "BGVs" resolves to Vocals/BGVs
+  });
+
+  it("puts a new rule first in a 'top' preset so it wins", async () => {
+    const { session } = await vocalSession(['Little Diddys']);
+    const preset = logic.normalizePreset({ name: 'P', order: 'top', rules: [{ keywords: 'little', dest: 'Drums' }, { keywords: 'diddys', dest: 'Vocals' }] });
+    const s = logic.suggestKeywords(session, preset, 'Little Diddys', 'Vocals/BGVs').find((x) => x.word === 'diddys');
+    expect(s.made).toBe(true);
+    expect(s.preset.rules[0]).toMatchObject({ keywords: 'diddys', dest: 'Vocals/BGVs' });
+    expect(s.movedFrom).toEqual(['Vocals']);
+  });
+});

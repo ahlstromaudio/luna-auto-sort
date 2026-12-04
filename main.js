@@ -92,6 +92,8 @@ let saved = {}; // track id -> category saved in the session
 let selected = new Set(); // selected track ids
 let anchor = null; // last clicked track, for Shift-click ranges
 let displayOrder = []; // track ids in the order the table shows them
+let learnFor = new Map(); // track id -> destination the user chose (here or by moving it in LUNA), to learn a keyword from
+let placed = new Map(); // track id -> folder id where Auto Sort last left it (or saw it), to notice moves made in LUNA
 
 function say(text, kind = '') {
   const el = $('message');
@@ -169,6 +171,7 @@ function render() {
   if (!session) return;
   const preset = activePreset();
   const opts = rowOpts();
+  noticeMovesInLuna();
   const rows = L().rows(session, preset, settings.colorMap, opts);
   const groups = L().groupRows(session, rows, preset, opts);
   const destHtml = destinationOptionsHtml(preset);
@@ -216,7 +219,7 @@ function render() {
         <td><span class="swatch"></span></td>
         <td class="name"></td>
         <td class="catcell"><select class="cat"></select><span class="via" hidden></span><button class="luna-hint" hidden></button></td>
-        <td><select class="dest"></select></td>
+        <td class="destcell"><select class="dest"></select><span class="learn" hidden></span></td>
         <td class="where"></td>`;
       tr.querySelector('.tsel').checked = selected.has(r.id);
       tr.querySelector('.tsel').onchange = (e) => {
@@ -256,6 +259,7 @@ function render() {
       dest.options[0].textContent = r.rule !== null ? `Rule ${r.rule + 1}: ${r.dest}` : 'No rule';
       dest.value = r.manual ? (r.dest ?? '') : '__rule';
       dest.onchange = () => setDestination(targetIds(r.id), dest.value);
+      if (learnFor.has(r.id)) renderLearn(tr.querySelector('.learn'), r, preset, opts);
       tr.querySelector('.where').textContent = STATUS[r.status](r);
       tr.onclick = (e) => {
         if (e.target.closest('select, input')) return;
@@ -424,11 +428,83 @@ async function setCategory(ids, categoryId) {
   say(`${plural(ids.length, 'track')} set to ${categoryId ? L().category(categoryId).folder : 'no category'}.`, 'ok');
 }
 
+// ---- Learning keywords from corrections ---------------------------------------------------------
+// A track the user puts somewhere the rules don't (with the Destination menu, or by dragging it
+// to another folder in LUNA after Auto Sort placed it) gets "Learn:" buttons, one per word of its
+// name worth remembering. A click adds that word to the preset (moving it out of any rule that
+// sent the track elsewhere). Nothing is learned without a click; Presets edits or removes it.
+
+/** Tracks moved to another folder in LUNA since Auto Sort last placed or saw them. */
+function noticeMovesInLuna() {
+  if (busy || importing || newMixRunning) return; // Auto Sort's own moves aren't corrections
+  for (const t of session.tracks.items) {
+    const now = t.folderUid.value ?? null;
+    if (!placed.has(t.id)) {
+      placed.set(t.id, now);
+      continue;
+    }
+    if (placed.get(t.id) === now) continue;
+    placed.set(t.id, now);
+    if (now) learnFor.set(t.id, L().pathOf(session, now));
+    else learnFor.delete(t.id);
+  }
+}
+
+function renderLearn(el, row, preset, opts) {
+  const dest = learnFor.get(row.id);
+  const offers = L().suggestKeywords(session, preset, row.id, dest, settings.colorMap, { ...opts, sections: L().parseSectionOrder(sectionOrderText()) });
+  if (!offers.length) {
+    learnFor.delete(row.id); // the rules already send it there, or no word in its name would help
+    return;
+  }
+  el.hidden = false;
+  el.innerHTML = '<span class="learn-label">Learn:</span>';
+  for (const o of offers) {
+    const b = document.createElement('button');
+    b.className = 'learn-word';
+    b.textContent = o.word;
+    b.title = `Add "${o.word}" as a keyword for ${dest} in the preset "${preset.name}", so tracks named with it go there${o.movedFrom.length ? `. It leaves the rule for ${o.movedFrom.join(', ')}` : ''}. Edit or remove it on the Presets tab.`;
+    b.onclick = (e) => {
+      e.stopPropagation();
+      learnKeyword(row.id, o, dest);
+    };
+    el.appendChild(b);
+  }
+  const x = document.createElement('button');
+  x.className = 'learn-dismiss';
+  x.textContent = '×';
+  x.title = "Don't learn from this track";
+  x.onclick = (e) => {
+    e.stopPropagation();
+    learnFor.delete(row.id);
+    render();
+  };
+  el.appendChild(x);
+}
+
+function learnKeyword(id, offer, dest) {
+  const i = settings.presets.findIndex((p) => p.name === activePreset().name);
+  if (i < 0) return;
+  settings.presets[i] = L().normalizePreset(offer.preset);
+  learnFor.delete(id);
+  saveSettings();
+  const n = settings.presets[i].rules.findIndex((r) => r.id === offer.ruleId) + 1;
+  const where = offer.made ? `a new rule ${n} for ${dest}` : `rule ${n} (${dest})`;
+  say(`Learned "${offer.word}": added to ${where}${offer.movedFrom.length ? `, and taken out of the rule for ${offer.movedFrom.join(', ')}` : ''}. Edit or remove it on the Presets tab.`, 'ok');
+  render();
+}
+
 function setDestination(ids, value) {
   if (value === '__none') return;
   for (const id of ids) {
-    if (value === '__rule') delete overrides[id];
-    else overrides[id] = value;
+    if (value === '__rule') {
+      delete overrides[id];
+      learnFor.delete(id);
+    } else {
+      overrides[id] = value;
+      if (value) learnFor.set(id, value); // '' = don't move: nothing to learn
+      else learnFor.delete(id);
+    }
   }
   render();
 }
@@ -455,6 +531,8 @@ async function sortNow({ ids = null, reason = 'manual', groups = settings.groupP
     }
     const { moved, created, recolored } = await L().apply(session, plan, { folderMode: settings.folderMode, colorTracks: settings.colorTracks, trackOrder: settings.orderTracks ? trackOrder() : null, sectionOrder: settings.orderTracks ? L().parseSectionOrder(sectionOrderText()) : null });
     for (const r of plan) delete overrides[r.id];
+    // Where each track was sent, not where LUNA says it is yet: its updates may still be on the way.
+    for (const r of plan) placed.set(r.id, L().resolvePath(session, r.dest)?.id ?? null);
     const made = created.length ? ` Created ${created.join(', ')}.` : '';
     const colored = recolored ? ` Recolored ${plural(recolored, 'track')} to match.` : '';
     let grouped = '';
@@ -1018,6 +1096,8 @@ function bindImport() {
 async function bindSession() {
   release();
   overrides = {};
+  learnFor = new Map();
+  placed = new Map();
   saved = {};
   selected = new Set();
   anchor = null;

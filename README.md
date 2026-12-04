@@ -96,6 +96,13 @@ pre-chorus, chorus, post-chorus, bridge, breakdown, outro), wherever the section
 name, so "Verse 1 Lead Vox" through "Lead Vox Chorus 2" stay together. Edit both lists under
 Settings > **Track order**. Tracks already in a folder stay where they are.
 
+**Learning keywords.** When you put a track somewhere the rules don't (with its Destination
+menu, or by dragging it to another folder in LUNA after a sort), its row offers **Learn:**
+buttons for the words in its name, for example "Little Diddys" moved to BGVs offers
+*diddys*. A click adds that keyword to the preset (and takes it out of a rule that sent the
+track elsewhere), so the next mix sorts it for you. Learned keywords are ordinary rules on
+the Presets tab: edit or delete them there. Nothing is learned without a click.
+
 Imported stems with no audio at all (silent from start to end) are flagged on the Import
 tab, and a warning after the import lists them, with a button that selects them in LUNA.
 

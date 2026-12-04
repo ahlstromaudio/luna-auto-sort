@@ -426,6 +426,89 @@ const AddOnLogic = {
     return best ? { rule: best.rule, index: best.index } : null;
   },
 
+  // ---- Learning keywords from corrections ----------------------------------------------------------
+
+  // Words never worth learning: they say nothing about where a track goes.
+  LEARN_SKIP: ['the', 'and', 'for', 'with', 'new', 'old', 'mix', 'take', 'comp', 'edit', 'edited', 'alt', 'version', 'ver', 'left', 'right', 'mono', 'stereo', 'bus', 'aux', 'dup', 'copy', 'part', 'clean', 'dry', 'wet', 'raw', 'tuned', 'main', 'song', 'bpm', 'mic', 'track'],
+
+  /**
+   * Words in a track name worth learning as a keyword, best first (at most `max`): not a number,
+   * not 1-2 letters, not a word Auto Sort already reads (an instrument or descriptor from the name
+   * and sub-type rules, a bounce word, a song section, LEARN_SKIP). Words that fewer of `otherNames` use come
+   * first, so "Little Diddys" offers "diddys" before "little" when other tracks say "little".
+   */
+  learnableWords(name, { sections = [], otherNames = [], max = 3 } = {}) {
+    const sectionWords = new Set(sections.flat().filter((w) => w.length === 1).map((w) => w[0]));
+    const bounce = new Set(AddOnLogic.BOUNCE_WORDS);
+    const words = [...new Set(AddOnLogic.normalizeName(name).split(' '))].filter((w) =>
+      w.length > 2 && !/^\d+$/.test(w) && !bounce.has(w) && !sectionWords.has(w) && !AddOnLogic.LEARN_SKIP.includes(w) && !AddOnLogic.nameCategory(w).category && !SUBTYPES.some((t) => t.re.test(w)));
+    const uses = (w) => otherNames.filter((n) => AddOnLogic.nameHasKeyword(n, w)).length;
+    return words
+      .map((w, i) => ({ w, i, n: uses(w) }))
+      .sort((a, b) => a.n - b.n || a.i - b.i)
+      .slice(0, max)
+      .map((x) => x.w);
+  },
+
+  /**
+   * The preset after teaching `word` for `track`, which the user put in `dest`:
+   * { preset, ruleId, made, movedFrom: [dest, ...] }, or null when the word wouldn't send it
+   * there. The word leaves rules that send it somewhere else (so learning can also move a
+   * keyword), then joins the first rule for `dest` that would then take the track (one that
+   * already has keywords first); if none would, a new keyword-only rule for `dest` is made.
+   * `sameDest(a, b)` compares destinations (pass one that resolves folders); `depthOf` as in
+   * matchRule.
+   */
+  learnKeyword(preset, track, info, word, dest, { depthOf, sameDest = (a, b) => AddOnLogic.samePath(a, b) } = {}) {
+    const w = AddOnLogic.normalizeName(word);
+    if (!w || !dest) return null;
+    const p = structuredClone(preset);
+    const kw = (r) => AddOnLogic.parseKeywords(r.keywords);
+    const movedFrom = [];
+    for (const r of p.rules) {
+      if (sameDest(r.dest, dest) || !kw(r).includes(w)) continue;
+      r.keywords = kw(r).filter((k) => k !== w).join(', ');
+      movedFrom.push(r.dest);
+    }
+    const lands = (q, id) => AddOnLogic.matchRule(q, track, info, depthOf)?.rule.id === id;
+    const withWord = (r) => ({ ...r, keywords: [...kw(r), w].join(', ') });
+    const candidates = p.rules.filter((r) => sameDest(r.dest, dest)).sort((a, b) => (kw(b).length > 0) - (kw(a).length > 0));
+    for (const r of candidates) {
+      const q = { ...p, rules: p.rules.map((x) => (x.id === r.id ? withWord(x) : x)) };
+      if (lands(q, r.id)) return { preset: q, ruleId: r.id, made: false, movedFrom };
+    }
+    const made = AddOnLogic.newRule({ keywords: w, dest });
+    // 'top' presets take the first match, so the new rule goes first; otherwise next to its folder's rules.
+    const near = p.rules.findIndex((r) => sameDest(r.dest, dest));
+    const at = p.order === 'top' ? 0 : near === -1 ? p.rules.length : near;
+    const q = { ...p, rules: [...p.rules.slice(0, at), made, ...p.rules.slice(at)] };
+    return lands(q, made.id) ? { preset: q, ruleId: made.id, made: true, movedFrom } : null;
+  },
+
+  /**
+   * What to offer after the user put track `trackId` in `dest`: [{ word, preset, ruleId, made,
+   * movedFrom }], best word first, empty when the rules already send it there or no word would.
+   * `opts` is what rows() takes (categories, analysis, instrumentMap, minConfidence), plus
+   * `sections` (parseSectionOrder) to skip section words.
+   */
+  suggestKeywords(session, preset, trackId, dest, colorMap = {}, { sections = [], ...opts } = {}) {
+    const track = session.tracks.byId(trackId);
+    if (!track || !dest) return [];
+    const depthOf = AddOnLogic.depthIn(session);
+    const sameDest = (a, b) => {
+      if (AddOnLogic.samePath(a, b)) return true;
+      const fa = AddOnLogic.resolvePath(session, a);
+      return !!fa && fa === AddOnLogic.resolvePath(session, b);
+    };
+    const info = AddOnLogic.classify(track, colorMap, opts.categories ?? {}, opts);
+    const now = AddOnLogic.matchRule(preset, track, info, depthOf);
+    if (now && sameDest(now.rule.dest, dest)) return [];
+    const otherNames = session.visibleTracks.filter((t) => t.id !== trackId).map((t) => t.name.value ?? '');
+    return AddOnLogic.learnableWords(track.name.value, { sections, otherNames })
+      .map((word) => ({ word, ...AddOnLogic.learnKeyword(preset, track, info, word, dest, { depthOf, sameDest }) }))
+      .filter((x) => x.preset);
+  },
+
   conditionCount(rule) {
     return (rule.category ? 1 : 0) + (AddOnLogic.parseKeywords(rule.keywords).length ? 1 : 0) + (typeof rule.color === 'number' ? 1 : 0);
   },

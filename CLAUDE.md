@@ -40,7 +40,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 201 passing
+   npm test                                  # expect 212 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
@@ -141,6 +141,10 @@ A rule is `{ category?, keywords?, color?, dest }`, and every condition it sets 
 - Sorting waits for every new track to be detected plus `quietSec` (3) of no changes, or `maxSec` (20) at most.
 - It never sorts during playback.
 - Only tracks that arrive while the window is open count. Tracks the importer brings in are left to the importer.
+
+**Learning keywords** (2026-12-04, idea 7): a track the user puts somewhere the rules don't gets "Learn:" buttons in its Destination cell, one per word worth learning (`learnableWords`: no numbers, 1–2 letter words, instrument/descriptor/sub-type words, bounce words, section words, `LEARN_SKIP`; words fewer other tracks use first, at most 3).
+- Two triggers (`learnFor` in main.js, per session): a destination picked in the menu, or a move in LUNA. Moves are noticed by `noticeMovesInLuna` on each render: `placed` holds the folder each track was in when last seen, and after a sort the folder Auto Sort **sent** it to (LUNA's pushes can land after the sort returns, so they must not look like the user's). Skipped while sorting, importing or running New Mix.
+- `suggestKeywords` → `learnKeyword` (pure, returns a new preset): the word leaves rules that send it elsewhere (`movedFrom`, so learning also moves a keyword), joins the first rule for that folder that would then take the track (keyword rules first; folders compared resolved, so "BGVs" = "Vocals/BGVs"), else a new keyword-only rule (first in a 'top' preset, else next to its folder's rules or last). Only offered when the track would then really go there. Nothing changes without a click; the rule is an ordinary one on the Presets tab, to edit or delete.
 
 **Teaching colors** (`teachableColors`). A category correction teaches the track's color only when:
 - the color isn't learned yet,
@@ -328,6 +332,7 @@ Use the `verify-add-on` skill. In order:
 18. Name cleanup: are the renames right on real bounce names, and does a preset loaded later keep them (`name_modified`)?
 19. Is one undo step per rename acceptable, or should cleanup use `name.set` in one transaction (losing the user-name mark)?
 20. Track order: does a sort put the drums in Kick, Snare, Hat, Toms, OH, Room order in real LUNA, still as one undo step? How long do 56 single-track moves take compared with the old batched move?
+21. Learning keywords: after dragging an unsorted stem into a folder in LUNA, do the Learn buttons appear on its row (the window re-renders on `folderUid` changes)? After a big sort or a New Mix, do any rows show Learn buttons the user didn't cause (late pushes, or Cmd+Z of a sort counting as moves)?
 
 ## Conventions
 
@@ -354,7 +359,7 @@ Use the `verify-add-on` skill. In order:
 4. ~~Track order inside folders~~ Built (one order in Settings, not per preset). Still open: place late arrivals among a folder's existing tracks instead of after them.
 5. ~~Missing-stem check~~ Built in 0.5 (New Mix report).
 6. References ("Ref", "Mix", "Rough") into a muted reference folder.
-7. Learn keywords from corrections ("Oohs 2" moved to BGVs → offer to add "oohs").
+7. ~~Learn keywords from corrections~~ Built (2026-12-04).
 8. ~~The add-on's own instrument classifier~~ Not needed: LUNA analyzes files on the direct route too.
 9. ~~A LUNA track group per folder~~ Built in 0.5.
 10. Apply the tempo and key after a sort (Ask/Always/Never), from the 0.5 spec's milestone 3.
