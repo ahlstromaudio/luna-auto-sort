@@ -40,7 +40,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 90 passing
+   npm test                                  # expect 169 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
@@ -185,6 +185,9 @@ HTML-dropped `File`s (browser only) have no path, so they are always uploaded.
   - Auto-sort ignores new tracks while New Mix runs (`trackArrived` checks `newMixRunning`), as it already did for the Import tab.
   - `AddOnLogic.explainError(error, 'file'|'save')` turns those codes into "check there's free space" messages, keeping LUNA's code; the importer's failures and the save step use it.
   - Stems that didn't import (not the convert-swap failures, whose track is in) stay listed on the Import tab, after New Mix and after an Import, to import again. The report groups failed stems by reason.
+- **Fourth LUNA run** (2026-12-03, the same 56 stems after freeing disk space): everything imported; 3 unsorted (a vocal with effects, a "DX7" synth, and a stem with no audio). Added the same day:
+  - **No-audio warning.** The importer already measured every file (`silent` = every channel below −80 dBFS RMS); items now carry `silent` (a pair only when both sides are), `StemImport.silentTracks(tracks)` lists the tracks they made, and `importStems` returns `silent` (named as the tracks are after cleanup). After an Import or New Mix (not again on a Continue past the import), `warnSilent` pops up `#notice` with the names and "Select them in LUNA" (never deletes). The Import tab marks those rows "⚠ No audio", the counts on Import and New Mix say how many, and the New Mix report lists them. Files that couldn't be decoded (MP3 etc., verdict `unknown`) aren't checked; LUNA's per-file `silence` analysis could cover them later.
+  - Synth names: `dx7`, `jupiter`, `serum`, `sylenth`, `omnisphere`, `ob-x`, `op-1`, `virus`, `minimoog`.
 - **Working overlay** (`working()` in main.js, `#busy` in index.html): covers the window during New Mix, Import and Detect key, with the step, elapsed time and a detail line; New Mix's create and bind steps add a note that LUNA may look frozen. `createMix` now resets its running flag in `finally`, so a thrown error can't leave the button dead.
 - **Continue**: a stopped run is kept (`nmStopped`); the button becomes "Continue from <step>", and `run({ resume })` skips done steps and reuses `state.sessionUid`, so a retried create only loads the copy already made. "Start over" forgets the stopped run. Name, template and folder are locked while a made session is pending.
 - **Preset**: the one picked on the tab; else the one saved in the template's session storage; else `settings.newMix.presetByTemplate[templateUid]`; else built now with `presetFromSession` from the template's folders (named after the template, remembered per template and in the new session). Only with no readable folder names does it fall back to the active preset.
@@ -342,7 +345,7 @@ Use the `verify-add-on` skill. In order:
 ## Ideas not built yet
 
 1. Gain staging on import (clip gain to a target peak or RMS).
-2. Skip or park silent stems; flag duplicates and sample-rate mismatches with the session.
+2. ~~Warn about silent stems~~ Built (pop-up after import). Still open: skip or park them; flag duplicates and sample-rate mismatches with the session.
 3. ~~Name cleanup~~ Built in 0.5.
 4. Track order inside folders per preset (Kick, Snare, Toms, OH, Room).
 5. ~~Missing-stem check~~ Built in 0.5 (New Mix report).

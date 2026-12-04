@@ -82,6 +82,29 @@ describe('direct import', () => {
   }, 30000);
 });
 
+describe('stems with no audio', () => {
+  const EMPTY = {
+    '/stems/Kick.wav': wav([sine(N, 60)]),
+    '/stems/Vox FX.wav': wav([new Float32Array(N), new Float32Array(N)]), // bounced empty
+    '/stems/Tamb.wav': wav([Float32Array.from({ length: N }, () => (Math.random() - 0.5) * 1e-5)]), // dither only
+    '/stems/Room.L.wav': wav([new Float32Array(N)]),
+    '/stems/Room.R.wav': wav([new Float32Array(N)]),
+    '/stems/Snare.L.wav': wav([sine(N, 200)]),
+    '/stems/Snare.R.wav': wav([new Float32Array(N)]), // one silent side is still a stem
+  };
+  const readEmpty = async (p) => EMPTY[p];
+
+  it('marks files and pairs with no audio, and run() reports their tracks', async () => {
+    const { session } = await connected();
+    const items = await I.analyze(Object.keys(EMPTY), { read: readEmpty });
+    expect(Object.fromEntries(items.map((i) => [i.name, !!i.silent]))).toEqual({ Kick: false, Room: true, Snare: false, Tamb: true, 'Vox FX': true });
+    const { tracks } = await I.run(session, items, { method: 'direct', read: readEmpty, startTick: 0 });
+    const silent = I.silentTracks(tracks);
+    expect(silent.map((x) => x.name).sort()).toEqual(['Room', 'Tamb', 'Vox FX']);
+    for (const x of silent) expect(session.tracks.byId(x.trackId)).toBeTruthy();
+  }, 30000);
+});
+
 describe('LUNA import', () => {
   it('keeps LUNA-imported tracks and swaps converted ones in with LUNA\'s name and color', async () => {
     const { engine, session } = await connected();

@@ -84,6 +84,7 @@
     #importEmpty span { color: #666; font-size: 12px; }
     #importRows .fmt, #importRows .guess { color: #888; white-space: nowrap; }
     #importRows tr.converts .verdict { color: var(--accent); }
+    #importRows tr.silent .verdict { color: #e8b44a; font-weight: 600; }
     #importStatus { color: var(--accent); }
     #importStatus.err { color: #ef6b6b; } #importStatus.warn { color: #e8b44a; }
     .newmix input[type=text] { width: 180px; }
@@ -130,6 +131,13 @@
     #busyStep { color: var(--accent); }
     #busyDetail { color: #aaa; font-size: 12px; min-height: 1em; }
     #busyHint { color: #777; font-size: 11px; }
+    #notice { position: fixed; inset: 0; z-index: 60; background: rgba(12, 12, 12, .7); display: flex; align-items: center; justify-content: center; }
+    #notice[hidden] { display: none; }
+    #notice .card { background: #222; border: 1px solid #5a4a24; border-radius: 12px; padding: 20px 24px; width: min(440px, 88vw); display: flex; flex-direction: column; gap: 10px; }
+    #noticeTitle { font-size: 15px; font-weight: 600; color: #e8b44a; }
+    #noticeText { color: #ccc; font-size: 12px; }
+    #noticeList { margin: 0; padding-left: 18px; max-height: 40vh; overflow: auto; color: #fff; font-size: 12px; }
+    #notice .row { display: flex; gap: 8px; justify-content: flex-end; }
   </style>
 </head>
 <body>
@@ -388,6 +396,14 @@
       <div id="busyStep"></div>
       <div id="busyDetail"></div>
       <div id="busyHint"></div>
+    </div>
+  </div>
+  <div id="notice" hidden role="alertdialog" aria-labelledby="noticeTitle">
+    <div class="card">
+      <div id="noticeTitle"></div>
+      <div id="noticeText"></div>
+      <ul id="noticeList"></ul>
+      <div class="row"><button id="noticeSelect">Select them in LUNA</button><button id="noticeOk" class="primary">OK</button></div>
     </div>
   </div>
 </body>

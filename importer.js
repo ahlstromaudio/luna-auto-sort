@@ -97,6 +97,7 @@ const StemImport = {
         channels: 2,
         seconds: Math.max(l.decoded.frames, r.decoded.frames) / l.decoded.sampleRate,
         verdict: 'pair',
+        silent: l.analysis.verdict === 'silent' && r.analysis.verdict === 'silent',
         action: 'merge',
         actions: ['merge', 'split'],
         category: AddOnLogic.categoryFromName(p.name),
@@ -116,11 +117,20 @@ const StemImport = {
       paths: [path],
       ...m,
       verdict,
+      silent: verdict === 'silent',
       error: x.error,
       action: x.decoded ? StemLogic.defaultAction(verdict, settings) : 'keep',
       actions: x.decoded ? StemLogic.actionsFor(m.channels) : ['keep'],
       category: AddOnLogic.categoryFromName(StemLogic.stem(path)),
     };
+  },
+
+  /**
+   * The imported tracks whose file had no audio (every channel below the analysis floor), from
+   * run()'s `tracks`. -> [{ name, trackId }], one per track (a pair kept as two monos gives two).
+   */
+  silentTracks(tracks) {
+    return tracks.filter((t) => t.item?.silent).map((t) => ({ name: t.item.name, trackId: t.trackId }));
   },
 
   /** Does this item need the add-on to write new audio? */

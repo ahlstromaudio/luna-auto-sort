@@ -49,6 +49,8 @@ describe('names', () => {
     ['test 4 acoustic piano', 'keys'], ['test string stab', 'strings'], ['Electric Piano', 'keys'],
     ['Piano Chords', 'keys'], ['test electric guitar', 'guitars'], ['Acoustic', 'guitars'], ['Elec 2', 'guitars'],
     ['Amp', 'guitars'], ['Synth Stab', 'synths'], ['Stab', 'synths'], ['Chords', 'synths'], ['test organ', 'keys'],
+    // Synths named after the instrument (LUNA test, 2026-12-03: "DX7" stayed unsorted).
+    ['DX7', 'synths'], ['DX7 Bells', 'synths'], ['Jupiter Pad', 'synths'], ['Serum Lead', 'synths'], ['DX7 Bass', 'bass'],
   ])('%s -> %s', (name, want) => {
     expect(logic.categoryFromName(name)).toBe(want);
   });

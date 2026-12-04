@@ -182,7 +182,7 @@
    *         song: 'always' | 'ask' | 'never', createTimeoutMs?, resume? }
    * hooks (all async, all given the new session):
    *   bind(session)               resolves once the window shows it; may return a note
-   *   importStems(session)        -> { ids, failed: [{ name, error }] }
+   *   importStems(session)        -> { ids, failed: [{ name, error }], silent?: [{ name, trackId }] }
    *   waitDetected(session, ids)
    *   sort(session, ids)          -> { moved, unsorted: [names] }
    *   song(session, mode)         -> { tempo?, key?, note? } (mode 'always' or 'ask')
@@ -266,8 +266,9 @@
         state.ids = r.ids ?? [];
         report.imported = state.ids.length;
         report.failed = r.failed ?? [];
+        report.silent = r.silent ?? [];
         if (!state.ids.length) throw new Error(report.failed.length ? `No stem came in: ${report.failed[0].name} (${report.failed[0].error})` : 'No stems to import');
-        return `${state.ids.length} stem${state.ids.length === 1 ? '' : 's'}${report.failed.length ? `, ${report.failed.length} failed` : ''}`;
+        return `${state.ids.length} stem${state.ids.length === 1 ? '' : 's'}${report.failed.length ? `, ${report.failed.length} failed` : ''}${report.silent.length ? `, ${report.silent.length} with no audio` : ''}`;
       });
 
       await go('detect', () => hooks.waitDetected?.(session, state.ids));
@@ -316,6 +317,7 @@
       const retry = r.failed.some((f) => f.item) ? ' They are still listed on the Import tab: free the space (or fix the file), then Import them into this session.' : '';
       out.push(`${r.failed.length} stem${r.failed.length === 1 ? '' : 's'} didn't import. ${[...by].map(([why, names]) => `${why}: ${names.join(', ')}.`).join(' ')}${retry}`);
     }
+    if (r.silent?.length) out.push(`No audio in ${r.silent.length === 1 ? 'this stem' : `these ${r.silent.length} stems`} (imported anyway): ${r.silent.map((x) => x.name).join(', ')}.`);
     if (r.emptyFolders.length) out.push(`Template folders with no stems: ${r.emptyFolders.join(', ')}.`);
     if (r.song?.note) out.push(r.song.note);
     return out.join(' ');

@@ -134,6 +134,7 @@ describe('run', () => {
     const saves = engine.requests.filter((q) => q.path.endsWith('save_session')).map((q) => q.data.session_uid);
     expect(saves).toEqual(['old', r.session.uid]);
     expect(N.summary(r)).toContain('Template folders with no stems: Keys.');
+    expect(N.summary({ ...r, report: { ...r.report, silent: [{ name: 'Vox FX', trackId: 't1' }] } })).toContain('No audio in this stem (imported anyway): Vox FX.');
     // Steps were reported as they ran.
     expect(seen[0]).toMatch(/^pending/);
     expect(seen[1]).toMatch(/^running/);

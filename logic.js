@@ -31,7 +31,7 @@ const NAME_RULES = [
   ['bass',    /\b(bass|bs|sub|808|di bass|bass di|bass amp|upright|moog bass)\b/],
   ['guitars', /\b(gtrs?|guitars?|gtr|ac gtr|egtr|agtr|strat|tele|les ?paul|nylon|banjo|mandolin|uke|ukulele|pedal ?steel)\b/],
   ['keys',    /\b(keys?|piano|pno|pn|rhodes|wurli(tzer)?|organ|b3|hammond|epiano|ep|clav|celeste|harpsichord|mellotron)\b/],
-  ['synths',  /\b(synths?|syn|pads?|arps?|arpeggio|plucks?|lead synth|saw|juno|prophet|moog|poly)\b/],
+  ['synths',  /\b(synths?|syn|pads?|arps?|arpeggio|plucks?|lead synth|saw|juno|prophet|moog|minimoog|poly|dx-?\d*|jupiter|serum|sylenth|omnisphere|ob-?x|op-?1|virus)\b/],
   ['strings', /\b(strings?|str|violins?|vln|viola|cello|vc|orch|orchestra|brass|horns?|trumpets?|tpt|trombones?|tbn|sax|saxophone|flutes?|clarinet|woodwinds?|harp)\b/],
   ['vocals',  /\b(vox|vocals?|voc|vx|lv|ld vox|lead vocal|bgvs?|bvs?|backing|background|harm(ony|onies|s)?|adlibs?|ad libs?|dbl|double|doubles|choir|chorus vox|talkbox|vocoder|verse vox|hook|oohs?|aahs?)\b/],
   ['fx',      /\b(fx|sfx|risers?|impacts?|sweeps?|downlifters?|uplifters?|whoosh|reverse|rev|noise|atmos|atmosphere|ambience|foley|vinyl)\b/],

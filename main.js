@@ -860,12 +860,12 @@ function renderImport() {
   body.innerHTML = '';
   for (const it of importItems) {
     const tr = document.createElement('tr');
-    tr.className = StemImport.converts(it) ? 'converts' : '';
+    tr.className = it.silent ? 'silent' : StemImport.converts(it) ? 'converts' : '';
     tr.innerHTML = `<td class="name"></td><td class="fmt"></td><td class="verdict"></td><td><select class="act"></select></td><td class="guess"></td>`;
     tr.querySelector('.name').textContent = it.name;
     tr.querySelector('.name').title = it.paths.join('\n');
     tr.querySelector('.fmt').textContent = fmtInfo(it);
-    tr.querySelector('.verdict').textContent = it.error ? `Couldn't read: ${it.error}` : StemLogic.VERDICT_LABEL[it.verdict];
+    tr.querySelector('.verdict').textContent = it.error ? `Couldn't read: ${it.error}` : it.silent ? '⚠ No audio' : StemLogic.VERDICT_LABEL[it.verdict];
     const act = tr.querySelector('.act');
     act.innerHTML = it.actions.map((a) => `<option value="${a}">${StemLogic.ACTION_LABEL[a]}</option>`).join('');
     act.value = it.action;
@@ -876,9 +876,10 @@ function renderImport() {
   }
   const n = importItems.length;
   const conv = importItems.filter(StemImport.converts).length;
+  const silentN = importItems.filter((it) => it.silent).length;
   $('importGo').disabled = !n || importing || !session;
   $('importGo').textContent = n ? `Import ${plural(n, 'stem')}` : 'Import';
-  $('importSummary').textContent = n ? `${plural(n, 'stem')}${conv ? `, ${conv} converted` : ''}. ${importRouteText()}` : '';
+  $('importSummary').textContent = n ? `${plural(n, 'stem')}${conv ? `, ${conv} converted` : ''}${silentN ? `, ${silentN} with no audio` : ''}. ${importRouteText()}` : '';
   $('importEmpty').hidden = n > 0;
   renderNewMix();
 }
@@ -889,7 +890,7 @@ function importRouteText() {
   return `${how}, ${where}${settings.cleanOnImport ? ', names cleaned up' : ''}${settings.sortAfterImport ? `, then sorted${settings.groupPerFolder ? ' and grouped' : ''}` : ''}.`;
 }
 
-/** Import `items` into the bound session. -> { ids, failed: [{ name, error }] } */
+/** Import `items` into the bound session. -> { ids, silent: [{ name, trackId }], failed: [{ name, error }] } */
 async function importStems(items, { onStatus = importStatus, clean = settings.cleanOnImport ? {} : null } = {}) {
   const startTick = settings.placeAt === 'playhead' ? (session.transport.playStart.value ?? 0) : 0;
   const { tracks, failed } = await StemImport.run(session, items, {
@@ -918,7 +919,10 @@ async function importStems(items, { onStatus = importStatus, clean = settings.cl
       await L().renameTracks(session, changes).catch((e) => say(`Couldn't rename every stem: ${e.message}`, 'warn'));
     }
   }
-  return { ids, failed: failed.map((f) => ({ name: f.item.name, error: L().explainError(f.error), item: f.kept ? null : f.item })) };
+  const silent = StemImport.silentTracks(tracks)
+    .filter((x) => session.tracks.byId(x.trackId))
+    .map((x) => ({ ...x, name: session.tracks.byId(x.trackId).name.value || x.name }));
+  return { ids, silent, failed: failed.map((f) => ({ name: f.item.name, error: L().explainError(f.error), item: f.kept ? null : f.item })) };
 }
 
 /** Wait until LUNA has analyzed (or recolored) the tracks `ids`, or the wait runs out. Both import routes. */
@@ -947,7 +951,7 @@ async function runImport() {
   renderImport();
   working({ title: `Importing ${plural(importItems.length, 'stem')}`, step: settings.sortAfterImport ? 'Import, wait for LUNA\'s analysis, then sort' : 'Import' });
   try {
-    const { ids, failed } = await importStems(importItems);
+    const { ids, failed, silent } = await importStems(importItems);
     const retry = failed.filter((f) => f.item).map((f) => f.item);
     const failedText = failed.length ? ` ${plural(failed.length, 'stem')} failed: ${failed.map((f) => `${f.name}: ${f.error}`).join('; ')}.${retry.length ? ` ${retry.length === 1 ? "It's" : "They're"} still listed on the Import tab to try again.` : ''}` : '';
     if (settings.sortAfterImport && ids.length) {
@@ -967,6 +971,7 @@ async function runImport() {
     renderImport();
     renderNewMix();
     showTab('sort');
+    warnSilent(silent);
   } catch (e) {
     importStatus(`Import failed: ${e.message}`, 'err');
   } finally {
@@ -1337,7 +1342,8 @@ function renderNewMix() {
   $('nmDefaultDir').disabled = !nmDir;
   const n = importItems.length;
   const conv = importItems.filter(StemImport.converts).length;
-  $('nmStems').textContent = n ? `${plural(n, 'stem')}${conv ? `, ${conv} to convert` : ''}` : 'none chosen';
+  const silentN = importItems.filter((it) => it.silent).length;
+  $('nmStems').textContent = n ? `${plural(n, 'stem')}${conv ? `, ${conv} to convert` : ''}${silentN ? `, ⚠ ${silentN} with no audio` : ''}` : 'none chosen';
   $('nmReview').disabled = !n;
   const presets = $('nmPreset');
   const want = nm().preset;
@@ -1511,6 +1517,37 @@ async function createMix() {
   $('nmReport').className = result.ok ? '' : 'err';
   say(result.ok ? `Created "${name}".` : `New Mix stopped: ${result.error}`, result.ok ? 'ok' : 'err');
   renderNewMix();
+  // Warn once, right after the stems came in (not again on a Continue past the import).
+  if (result.steps?.find((x) => x.id === 'import')?.status === 'done' && !resume?.steps?.find((x) => x.id === 'import' && x.status === 'done')) warnSilent(result.report.silent);
+}
+
+/**
+ * Pop up a warning about imported stems whose file had no audio, with a button that selects
+ * those tracks in LUNA (to check or delete them; Auto Sort never deletes a user's track).
+ */
+function warnSilent(silent) {
+  const list = (silent ?? []).filter((x) => session?.tracks.byId(x.trackId));
+  if (!list.length) return;
+  $('noticeTitle').textContent = list.length === 1 ? '1 stem has no audio' : `${list.length} stems have no audio`;
+  $('noticeText').textContent = `${list.length === 1 ? 'This file was' : 'These files were'} silent from start to end (below −80 dBFS), so ${list.length === 1 ? 'it was' : 'they were'} probably bounced empty. ${list.length === 1 ? "It's" : "They're"} in the session anyway:`;
+  $('noticeList').innerHTML = '';
+  for (const x of list) {
+    const li = document.createElement('li');
+    li.textContent = x.name;
+    $('noticeList').appendChild(li);
+  }
+  const close = () => { $('notice').hidden = true; };
+  $('noticeOk').onclick = close;
+  $('noticeSelect').onclick = async () => {
+    close();
+    try {
+      await session.selectTimeline({ tracks: list.map((x) => x.trackId).filter((id) => session.tracks.byId(id)) });
+    } catch (e) {
+      say(`Couldn't select them: ${e.message}`, 'warn');
+    }
+  };
+  $('notice').hidden = false;
+  $('noticeOk').focus();
 }
 
 function bindNewMixControls() {
