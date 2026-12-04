@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Auto Sort</title>
+  <style>
+    :root { color-scheme: dark; --accent: #F7C449; --sel: #24364f; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #151515; color: #ddd; font: 13px -apple-system, Helvetica, sans-serif; display: flex; flex-direction: column; height: 100vh; user-select: none; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: #222; border-bottom: 1px solid #333; }
+    button, select, input { font: inherit; background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 6px; padding: 5px 10px; }
+    input[type=text], textarea { user-select: text; }
+    button { cursor: pointer; }
+    input[type=checkbox] { padding: 0; accent-color: var(--accent); }
+    button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
+    button:disabled, select:disabled { opacity: .45; cursor: default; }
+    label { display: flex; align-items: center; gap: 5px; color: #bbb; }
+    .tabs { display: flex; gap: 2px; }
+    .tabs button { border-radius: 6px 6px 0 0; border-bottom: none; background: #1b1b1b; color: #999; }
+    .tabs button.on { background: #333; color: #fff; }
+    #status { margin-left: auto; color: #888; }
+    #remembered { color: #7fd17f; font-size: 11px; }
+    #autoStatus { color: var(--accent); font-size: 12px; }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid #2a2a2a; color: #999; }
+    details.bar summary { cursor: pointer; color: #999; }
+    details.bar[open] { display: block; }
+    details .opts { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-top: 8px; }
+    #mapCount { color: #777; }
+    #message { padding: 6px 14px; color: #aaa; }
+    #message:empty { display: none; }
+    #message.ok { color: #7fd17f; } #message.warn { color: #e8b44a; } #message.err { color: #ef6b6b; }
+    .view { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+    .view[hidden] { display: none; }
+    .scroll { flex: 1; overflow: auto; padding: 0 14px 14px; }
+    #batch { background: #1c2230; border-bottom: 1px solid #2c3850; }
+    #batchCount { min-width: 0; color: #c9d6ea; }
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; color: #777; font-weight: 500; padding: 6px 4px; position: sticky; top: 0; background: #151515; z-index: 1; }
+    td { padding: 3px 4px; border-top: 1px solid #222; }
+    td select { padding: 2px 6px; max-width: 100%; }
+    .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; border: 1px solid #0006; }
+    tr.group td { background: #1d1d1d; padding: 7px 4px 5px; border-top: 1px solid #333; font-weight: 600; color: #ccc; }
+    tr.group .swatch { margin-right: 6px; }
+    tr.group .gcount { color: #777; font-weight: 400; margin-left: 4px; }
+    tr.track { cursor: default; }
+    tr.track td:nth-child(3) { padding-left: 2px; }
+    tr.track.sel td { background: var(--sel); }
+    .where { color: #888; white-space: nowrap; }
+    tr.move .where { color: var(--accent); }
+    tr.missing .where { color: #ef6b6b; }
+    tr.there .where { color: #6fae6f; }
+    .via { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 10px; line-height: 15px; color: #999; background: #ffffff10; text-transform: uppercase; letter-spacing: .03em; vertical-align: 1px; }
+    .via.luna, .via.analysis { color: #F7C449; background: #F7C44918; }
+    .via.saved { color: #9fd49f; background: #5cb85c1c; }
+    button.luna-hint { margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 16px; color: #F7C449; background: transparent; border: 1px dashed #F7C44966; border-radius: 3px; cursor: pointer; }
+    button.luna-hint:hover { background: #F7C44918; }
+    #unknownLabels .row { margin: 3px 0; }
+    #unknownLabels code { color: #ddd; }
+    .cat { width: 110px; }
+    td.catcell { white-space: nowrap; }
+    .dest { width: 200px; }
+    #rules .num { color: #666; width: 24px; }
+    .r-kw { width: 100%; min-width: 160px; }
+    .r-dest { width: 100%; min-width: 160px; }
+    .r-dest.absent { border-color: #8a5a2a; }
+    .r-col { width: 120px; }
+    .r-colcell, .r-btns { white-space: nowrap; }
+    .r-colcell .swatch { margin-right: 6px; }
+    .r-btns button { padding: 2px 7px; }
+    .hint { color: #777; padding: 8px 14px 0; line-height: 1.45; }
+    textarea.box { margin: 8px 14px; height: 160px; background: #0e0e0e; color: #bbb; border: 1px solid #333; font: 11px Menlo, monospace; flex: none; }
+    #quietSec, #maxSec { width: 56px; padding: 2px 6px; }
+    .spacer { flex: 1; }
+    tr.group .twisty { background: none; border: none; color: #aaa; padding: 0 6px 0 0; width: 18px; font-size: 12px; }
+    tr.group .gselect { float: right; font-weight: 400; font-size: 11px; padding: 2px 8px; color: #aaa; }
+    .settings { padding: 4px 18px 24px; }
+    .settings h3 { margin: 18px 0 6px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #888; font-weight: 600; }
+    .settings label { margin: 6px 0; }
+    .settings .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0; }
+    .note { color: #777; margin: 4px 0; font-size: 12px; }
+    #dropZone { min-height: 100%; border: 1px dashed transparent; border-radius: 8px; }
+    #dropZone.over { border-color: var(--accent); background: #1f1c12; }
+    #importEmpty { color: #888; text-align: center; padding: 60px 20px; line-height: 1.7; }
+    #importEmpty span { color: #666; font-size: 12px; }
+    #importRows .fmt, #importRows .guess { color: #888; white-space: nowrap; }
+    #importRows tr.converts .verdict { color: var(--accent); }
+    #importStatus { color: var(--accent); }
+    #importStatus.err { color: #ef6b6b; } #importStatus.warn { color: #e8b44a; }
+    .newmix input[type=text] { width: 180px; }
+    #nmPattern { width: 260px !important; font-family: Menlo, monospace; font-size: 12px; }
+    #nmTemplate { min-width: 260px; }
+    #nmPreview { color: var(--accent); font-weight: 600; }
+    .newmix .path { color: #bbb; font-family: Menlo, monospace; font-size: 12px; }
+    .newmix .create { margin-top: 18px; }
+    #nmSteps { margin: 10px 0; padding-left: 22px; line-height: 1.8; color: #888; }
+    #nmSteps li.running { color: var(--accent); }
+    #nmSteps li.done { color: #7fd17f; }
+    #nmSteps li.failed { color: #ef6b6b; }
+    #nmSteps li.skipped { color: #555; }
+    #nmSteps .detail { color: #777; margin-left: 8px; font-size: 12px; }
+    #nmReport { line-height: 1.5; color: #ccc; }
+    #nmReport.err { color: #ef6b6b; }
+    #cleanPanel { display: block; background: #1d1a12; border-bottom: 1px solid #3a3220; max-height: 45%; overflow: auto; }
+    #cleanPanel[hidden] { display: none; }
+    #cleanPanel .clean-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+    #cleanPanel input[type=text] { width: 130px; padding: 3px 6px; }
+    #cleanTable { width: auto; }
+    #cleanTable td { padding: 2px 10px 2px 4px; color: #aaa; }
+    #cleanTable td.to { color: var(--accent); }
+    #cleanWords { width: 220px; }
+    #song { display: block; }
+    #song summary { cursor: pointer; color: #bbb; }
+    #songSummary { color: var(--accent); margin-left: 6px; }
+    #song .song-body { padding-top: 6px; }
+    #song .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 5px 0; }
+    #song .lbl { width: 44px; color: #888; }
+    #songBpm { width: 84px; padding: 3px 6px; }
+    #songHalf, #songDouble { padding: 2px 8px; }
+    #songStems { margin-top: 6px; font-size: 12px; }
+    #songStems th { position: static; background: none; padding: 3px 4px; }
+    #songStems td { color: #aaa; }
+    #songStems .agree { color: #7fd17f; }
+    #songStems .noise { color: #666; text-decoration: line-through; }
+    #busy { position: fixed; inset: 0; z-index: 50; background: rgba(12, 12, 12, .78); display: flex; align-items: center; justify-content: center; }
+    #busy[hidden] { display: none; }
+    #busy .card { background: #222; border: 1px solid #3a3a3a; border-radius: 12px; padding: 22px 26px; width: min(420px, 86vw); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+    #busy .spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #3a3a3a; border-top-color: var(--accent); animation: spin .9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #busyTitle { font-size: 15px; font-weight: 600; color: #fff; }
+    #busyStep { color: var(--accent); }
+    #busyDetail { color: #aaa; font-size: 12px; min-height: 1em; }
+    #busyHint { color: #777; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <header>
+    <button id="sort" class="primary">Sort</button>
+    <label>Preset <select id="preset"></select></label>
+    <span id="remembered"></span>
+    <label><input type="checkbox" id="auto"> Auto-sort new tracks</label>
+    <span id="autoStatus"></span>
+    <div id="status">connecting…</div>
+  </header>
+  <div class="bar">
+    <div class="tabs"><button id="tab-newmix">New Mix</button><button id="tab-sort" class="on">Tracks</button><button id="tab-import">Import</button><button id="tab-presets">Presets</button><button id="tab-settings">Settings</button></div>
+  </div>
+  <div id="message"></div>
+
+  <section id="view-sort" class="view">
+    <details id="song" class="bar">
+      <summary><b>Song</b> <span id="songSummary">tempo and key from LUNA's analysis</span></summary>
+      <div class="song-body">
+        <div class="row">
+          <span class="lbl">Tempo</span>
+          <input type="number" id="songBpm" min="20" max="400" step="0.01"> BPM
+          <button id="songHalf" title="Half time">½×</button><button id="songDouble" title="Double time">2×</button>
+          <span id="songTempoNote" class="note"></span>
+        </div>
+        <div class="row">
+          <span class="lbl">Key</span>
+          <select id="songKey"></select>
+          <button id="songDetect" title="Runs LUNA's Detect Chords on up to 3 harmonic stems (bass first, then keys, guitars, synths, strings) that have no chords yet. The chord ruler is put back afterwards unless Settings says to keep it.">Detect key</button>
+          <span id="songKeyNote" class="note"></span>
+        </div>
+        <div class="row">
+          <button id="songApply" class="primary">Apply tempo and key</button>
+          <button id="songApplyTempo">Tempo only</button>
+          <button id="songApplyKey">Key only</button>
+          <button id="songRefresh">Refresh</button>
+          <span id="songNow" class="note"></span>
+        </div>
+        <table id="songStems"><thead><tr><th>Stem</th><th>Category</th><th>LUNA's tempo guesses</th><th>Chords</th></tr></thead><tbody id="songStemRows"></tbody></table>
+      </div>
+    </details>
+    <div id="batch" class="bar">
+      <span id="batchCount"></span>
+      <select id="batchCat"></select>
+      <select id="batchDest"></select>
+      <button id="sortSelected">Sort selected</button>
+      <button id="selectAll">Select all</button>
+      <button id="selectNone">Select none</button>
+      <button id="cleanNames" title="Tidy track names: track numbers, bounce words, the song and artist, all-caps. You see every change first.">Clean up names…</button>
+      <span class="spacer"></span>
+      <button id="collapseAll" title="Collapse every folder">Collapse all</button>
+      <button id="expandAll" title="Expand every folder">Expand all</button>
+    </div>
+    <div id="cleanPanel" class="bar" hidden>
+      <div class="clean-head"><b>Clean up names</b> <span id="cleanScope" class="note"></span>
+        <label>Song <input type="text" id="cleanSong" placeholder="optional"></label>
+        <label>Artist <input type="text" id="cleanArtist" placeholder="optional"></label>
+        <span class="spacer"></span>
+        <button id="cleanApply" class="primary">Rename</button> <button id="cleanCancel">Cancel</button></div>
+      <table id="cleanTable"><tbody id="cleanRows"></tbody></table>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th style="width:24px"></th><th style="width:22px"></th><th>Track</th><th>Category</th><th>Destination</th><th>Result</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="view-newmix" class="view" hidden>
+    <div class="scroll settings newmix">
+      <h3>Template</h3>
+      <div class="row">
+        <select id="nmTemplate"></select>
+        <button id="nmStar" title="Preselect this template every time">☆ Default</button>
+        <button id="nmTag" title="Tag the template so it's listed first under Your mix templates">Use with Auto Sort</button>
+        <button id="nmReload" title="List the templates again">↻</button>
+      </div>
+
+      <h3>Name</h3>
+      <div class="row">
+        <input type="text" id="nmArtist" placeholder="Artist">
+        <input type="text" id="nmSong" placeholder="Song">
+        <input type="text" id="nmVersion" placeholder="Version">
+      </div>
+      <div class="row"><span class="note">Session name:</span> <b id="nmPreview"></b></div>
+      <label>Name pattern <input type="text" id="nmPattern" spellcheck="false"></label>
+
+      <h3>Where</h3>
+      <div class="row">
+        <span id="nmDir" class="path"></span>
+        <button id="nmChooseDir">Choose folder…</button>
+        <button id="nmDefaultDir">LUNA's default</button>
+      </div>
+
+      <h3>Stems</h3>
+      <div class="row">
+        <button id="nmChooseFolder">Choose folder…</button>
+        <button id="nmChooseFiles">Choose files…</button>
+        <span id="nmStems" class="note"></span>
+        <button id="nmReview" title="See each stem's stereo check and choose how it comes in">Review on the Import tab</button>
+      </div>
+
+      <h3>Options</h3>
+      <label>Preset <select id="nmPreset"></select></label>
+      <label>Tempo and key <select id="nmSongMode"><option value="always">set them from the stems</option><option value="ask">estimate, then let me check and apply</option><option value="never">leave the template's</option></select></label>
+      <label><input type="checkbox" id="nmClean"> Clean up stem names (also removes the artist and song)</label>
+      <label><input type="checkbox" id="nmGroups"> Make a LUNA group for each folder that gets stems</label>
+      <label><input type="checkbox" id="nmSaveOpen"> Save the open session first</label>
+      <label><input type="checkbox" id="nmSaveWhenDone"> Save the new session when done</label>
+
+      <div class="row create"><button id="nmCreate" class="primary">Create mix</button> <button id="nmStartOver" hidden title="Forget the stopped run. Create mix then makes a new session; the one already made stays where it is.">Start over</button> <span id="nmStatus" class="note"></span></div>
+      <ol id="nmSteps" hidden></ol>
+      <p id="nmReport" hidden></p>
+    </div>
+  </section>
+
+  <section id="view-import" class="view" hidden>
+    <div class="bar">
+      <button id="chooseFolder" class="primary">Choose folder…</button>
+      <button id="chooseFiles">Choose files…</button>
+      <button id="importGo" class="primary">Import</button>
+      <button id="importClear">Clear</button>
+      <span id="importStatus"></span>
+    </div>
+    <div class="hint" id="importSummary"></div>
+    <div class="scroll">
+      <div id="dropZone">
+        <div id="importEmpty">Drop a folder of stems or audio files here, or choose them above.<br><span>Each file is checked for fake stereo and hard-panned audio before it goes in. Rules are in Settings.</span></div>
+        <table>
+          <thead><tr><th>Stem</th><th>Format</th><th>Analysis</th><th>Bring in as</th><th>By name</th></tr></thead>
+          <tbody id="importRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-settings" class="view" hidden>
+    <div class="scroll settings">
+      <h3>Sorting</h3>
+      <label><input type="checkbox" id="colorTracks"> Sorted tracks take their folder's color</label>
+      <label><input type="checkbox" id="recolorOnCategory"> Changing a category recolors the track in LUNA</label>
+      <label><input type="checkbox" id="teach"> Changing a category teaches LUNA's color for it</label>
+      <label><input type="checkbox" id="includeFoldered"> Also move tracks already in other folders</label>
+      <label><input type="checkbox" id="syncSelection"> Sync selection with LUNA</label>
+      <label>New folders are <select id="folderMode"><option value="summing">summing (act as a bus)</option><option value="container">containers (grouping only)</option></select></label>
+
+      <h3>LUNA's detection</h3>
+      <p class="note">A track name that clearly names an instrument wins. Otherwise Auto Sort uses LUNA's label for the track, then LUNA's analysis of the file, then learned colors. When a name and LUNA disagree, the row shows what LUNA thinks; click it to use LUNA's answer.</p>
+      <label>Use LUNA's file analysis at <input type="number" id="minConfidence" min="0" max="100" step="5"> % confidence or more</label>
+
+      <h3>Auto-sort</h3>
+      <label>Wait until nothing has changed for <input type="number" id="quietSec" min="1" max="30"> seconds</label>
+      <label>Give up waiting for LUNA's detection after <input type="number" id="maxSec" min="5" max="120"> seconds</label>
+      <label><input type="checkbox" id="colorAlsoDetects"> Also count a color change as detection</label>
+
+      <h3>Groups and names</h3>
+      <label><input type="checkbox" id="groupPerFolder"> After a sort, make a LUNA group for each folder that got tracks</label>
+      <div class="row"><span class="note">Group attributes:</span>
+        <label><input type="checkbox" class="gattr" value="edit"> Edit</label>
+        <label><input type="checkbox" class="gattr" value="mix"> Mix</label>
+        <label><input type="checkbox" class="gattr" value="plugin"> Plugin</label>
+        <label><input type="checkbox" class="gattr" value="send"> Send</label>
+      </div>
+      <p class="note">A group already named like the folder gets the new tracks added. Each group is its own undo step.</p>
+      <label><input type="checkbox" id="cleanOnImport"> Clean up the names of imported stems</label>
+      <label>Also remove these words <input type="text" id="cleanWords" placeholder="e.g. print, v2, rough" spellcheck="false"></label>
+      <p class="note">Removes track numbers, bounce words (bounce, stem, export, print…), tempo like "120bpm", and on New Mix the song and artist. All-caps or all-lower names get title case; BGV, DBL, OH and the like stay in capitals. Renames are marked as yours, like LUNA's own rename, and each is its own undo step.</p>
+
+      <h3>Song</h3>
+      <label><input type="checkbox" id="keepChords"> Keep chords from Detect key on LUNA's chord ruler</label>
+      <p class="note">Apply sets the tempo only in a session with one tempo. Clips stay where they are in time. The tempo and the key are separate undo steps.</p>
+
+      <h3>Import</h3>
+      <label>Bring files in <select id="method"><option value="direct">directly (faster; LUNA still analyzes each file)</option><option value="luna">through LUNA's import (LUNA also labels and colors new files)</option></select></label>
+      <label><input type="checkbox" id="detectConverted"> Through LUNA's import: let LUNA detect a converted file's original first, then swap in the converted track</label>
+      <label>Place stems <select id="placeAt"><option value="start">at the session start</option><option value="playhead">at the playhead</option></select></label>
+      <label><input type="checkbox" id="sortAfterImport"> Sort into folders after importing</label>
+
+      <h3>Stereo and mono</h3>
+      <p class="note">Each stereo file is checked by comparing its left, right and difference levels with −80 dBFS. True stereo is never converted.</p>
+      <label>Stereo with the same audio on both sides <select id="fakeRule"><option value="sum">→ mono (L+R)</option><option value="left">→ mono (left)</option><option value="keep">keep stereo</option></select></label>
+      <label>Stereo with audio on one side only <select id="hardRule"><option value="mono">→ mono (that side)</option><option value="keep">keep stereo</option></select></label>
+      <label>Mono files <select id="monoRule"><option value="keep">keep mono</option><option value="stereo">→ stereo (dual mono)</option></select></label>
+      <label>Files named .L / .R (or _L / _R) <select id="pairRule"><option value="merge">merge into one stereo track</option><option value="split">keep as two mono tracks</option></select></label>
+
+      <h3>Colors</h3>
+      <div class="row">
+        <button id="learn" title="Learn which color LUNA gives each instrument, from tracks LUNA labeled (else whose names make it obvious)">Learn colors from this session</button>
+        <button id="matchColors" title="Recolor tracks already in folders (the selection, or all) to their folder's color">Match track colors to folders</button>
+        <span id="mapCount"></span>
+        <button id="clearColors">Clear learned colors</button>
+      </div>
+
+      <h3>Troubleshooting</h3>
+      <div class="row">
+        <button id="inspect" title="Show every property LUNA keeps on the selected tracks and their clips">Inspect selected tracks</button>
+        <span class="note">Select tracks on the Tracks tab first. Shows every property LUNA keeps on them.</span>
+      </div>
+      <div class="row">
+        <button id="showLabels" title="LUNA's detected instrument per track, and its files' instrument, key and tempo analysis">Show LUNA's instrument labels</button>
+        <span class="note">For the selected tracks, or every track if none is selected. Run it right after import and again once LUNA has colored the tracks.</span>
+      </div>
+      <div id="unknownLabels" hidden>
+        <p class="note">LUNA labels Auto Sort doesn't know yet. Pick a category for each; it applies to every session.</p>
+        <div id="unknownLabelRows"></div>
+      </div>
+      <textarea id="inspectBox" class="box" hidden readonly spellcheck="false"></textarea>
+    </div>
+  </section>
+
+  <section id="view-presets" class="view" hidden>
+    <div class="bar">
+      <select id="editPreset"></select>
+      <input id="presetName" type="text" placeholder="New name" size="14">
+      <button id="renamePreset">Rename</button>
+      <button id="newPreset">New</button>
+      <button id="dupPreset">Duplicate</button>
+      <button id="deletePreset">Delete</button>
+      <button id="fromSession" class="primary" title="Make a preset from this session's folders: open your template, then click">Build from this session's folders</button>
+    </div>
+    <div class="bar">
+      <label><input type="checkbox" id="createMissing"> Create folders that don't exist</label>
+      <label>When several rules match <select id="ruleOrder"><option value="deepest">the deepest folder wins</option><option value="top">the highest rule wins</option></select></label>
+      <button id="exportPresets">Export / import</button>
+      <button id="importPresets" hidden>Import from box</button>
+      <button id="resetDefault">Restore Default preset</button>
+    </div>
+    <textarea id="presetBox" class="box" hidden spellcheck="false"></textarea>
+    <div class="hint">When several rules match a track, the one with the deepest destination wins (so <code>Vocals/BGVs</code> beats <code>Vocals</code>), then the one with more conditions, then the higher one. A rule needs every condition it sets: category, any of its comma-separated keywords, and color. Destinations are folder paths like <code>Vocals/BGVs</code>; a single name also finds that folder nested anywhere.</div>
+    <div class="scroll">
+      <datalist id="folderList"></datalist>
+      <table>
+        <thead><tr><th>#</th><th>Category</th><th>Name has any of</th><th>Color</th><th>Destination folder</th><th></th></tr></thead>
+        <tbody id="rules"></tbody>
+      </table>
+      <p><button id="addRule">Add rule</button></p>
+    </div>
+  </section>
+
+  <script src="vendor/luna.global.js"></script>
+  <script src="prefs.js"></script>
+  <script src="logic.js"></script>
+  <script src="analysis.js"></script>
+  <script src="song.js"></script>
+  <script src="song-session.js"></script>
+  <script src="newmix.js"></script>
+  <script src="stems.js"></script>
+  <script src="importer.js"></script>
+  <script src="main.js"></script>
+  <div id="busy" hidden role="status" aria-live="polite">
+    <div class="card">
+      <div class="spin" aria-hidden="true"></div>
+      <div id="busyTitle">Working…</div>
+      <div id="busyStep"></div>
+      <div id="busyDetail"></div>
+      <div id="busyHint"></div>
+    </div>
+  </div>
+</body>
+</html>

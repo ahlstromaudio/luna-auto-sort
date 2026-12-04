@@ -1,0 +1,355 @@
+# Auto Sort: LUNA Add On
+
+Auto Sort imports stems into a LUNA session and sorts tracks into folders: Connor's mix
+template folders, or folders it creates. It is built with Universal Audio's LUNA Builder SDK
+(UAUniverse, `@uaudio/luna-builder-sdk` 3.1.2 Update 2). It's for Connor's own mixing and mastering
+work in LUNA, and the goal is something close to Forte's fMusic import flow.
+
+Current version: **0.5.0, complete** (2026-12-03; manifest says 0.5.0). Plan: `AUTO-SORT-0.5-SPEC.md`.
+**All six milestones are built**; 1 to 5 are verified in real LUNA:
+- Milestone 1: SDK re-vendored, manifest, `prefs.js`, "Show LUNA's instrument labels". Its LUNA checks ran, and the results are under "LUNA's analysis, as measured".
+- Milestone 2: LUNA's detection in classification and auto-sort, with clear names winning over LUNA.
+- Milestone 3: the Song box (tempo and key from LUNA's analysis, Detect key, Apply). Built 2026-12-02. **Verified in real LUNA** (Connor, 2026-12-02): stems bounced at 90 BPM in G minor, imported into a default LUNA session at 120 BPM / C major. All sorted correctly, the tempo came out 90, Detect key found G minor, and Apply set both. The finer checks in "Verify in LUNA first" 9 to 11 are still open.
+- Milestone 4: the New Mix tab (session from a mix template, stems imported and sorted, tempo and key, saved, report with the missing-stem check). Built 2026-12-03. **First LUNA run** (Connor, 2026-12-03): create failed with `load_session did not answer within 10000 ms`; clicking Create again finished and made a second session. Tempo and key were right. Stems went to new folders because the template had no saved preset. Fixed the same day (below). **Second LUNA run** (2026-12-03): create, the timeline switch and the built preset all worked; tempo and key right. Only the plainly named vocals ("test 6 vocal 1") stayed unsorted: the template has LEAD/DBL/BGV/ADLIB VOX BUS and no Vocals folder, so every vocal rule needed a keyword. Fixed with the catch-all below; **confirmed working in LUNA** (Connor, 2026-12-03).
+- Milestone 5: a LUNA group per folder, and name cleanup (Tracks tab review list, on import, on New Mix). Built 2026-12-03. **Verified in real LUNA** (Connor, 2026-12-03): the batch rename and the groups worked well. Items 17 to 19 below have finer points still open.
+- Apply's stretch fix (2026-12-03, below under "Song tempo and key"): **verified in real LUNA** (Connor, 2026-12-03). The 90 BPM stems kept their speed after Apply. The drums clip then read `length_follows: "time"`.
+
+Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
+- A batch import and sort made no mistakes.
+- "Directly" was much faster than LUNA's import and still classified everything correctly through LUNA's detection.
+- Milestone 6: History 0.5 entry, manifest description, README pass, `luna-auto-sort.lunaaddon` packed. Done 2026-12-03.
+
+**Next:** the open items in "Verify in LUNA first", then "Ideas not built yet". Not built from the spec's milestone 3: "apply after a sort" (Ask/Always/Never); Apply is a button for now. `screenshot.png` shows 0.5 (made 2026-12-03 from `tests/fixtures/screenshot.js`; the command is in its first lines).
+
+## First-time setup (Claude Code, do this before anything else)
+
+1. **Install UA's plugin.** `.claude/settings.json` registers UA's marketplace and enables
+   the `ua-luna-builder` plugin, so Claude Code offers to install it when this folder is
+   trusted. If it doesn't, run:
+   ```sh
+   claude plugin marketplace add uaudio-labs/luna-builder-sdk
+   claude plugin install ua-luna-builder@luna-builder-sdk
+   ```
+   Then restart Claude Code. The plugin's skills are `create-add-on`, `add-feature`,
+   `test-add-on`, `verify-add-on`, `debug-connection` and `edit-clips`, plus a bundled copy of
+   the SDK and its docs. **Use them:** `test-add-on` before changing tests, `verify-add-on`
+   before calling anything done, `debug-connection` when something works in the browser but
+   not in LUNA, `add-feature` when the SDK lacks a typed call, `edit-clips` for any clip work.
+2. **Get the SDK source for tests.** `package.json` expects it at `../sdk/luna-builder-sdk`:
+   ```sh
+   mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
+   (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
+   npm install
+   npm test                                  # expect 90 passing
+   ```
+   If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
+   runs from `vendor/luna.global.js`, not npm.
+3. **Install into LUNA** with `npx ua-builder install` (it links this folder into LUNA's
+   Add Ons folder, so edits show after reopening the window), or double-click a `.lunaaddon`
+   made with `npx ua-builder pack`.
+
+The SDK docs to read are in the SDK repo: `docs/QUICKSTART.md`, `docs/RECIPES.md`,
+`docs/MANIFEST.md`, and `docs/EVIDENCE.md` (what's verified against real LUNA; cite it).
+
+## Commands
+
+```sh
+npm test                         # vitest against Luna.MockEngine; no LUNA needed
+npx ua-builder serve             # http://localhost:8790/  (?engine=mock to run without LUNA)
+npx ua-builder probe "http://localhost:8790/" --mock tests/fixtures/template.js \
+  --wait "<js expr>" --expr "<js expr>" --screenshot out.png   # headless check of the page
+npx ua-builder pack              # -> luna-auto-sort.lunaaddon
+npx ua-builder install           # into LUNA
+```
+
+`tests/fixtures/template.js` is a mock session shaped like a mix template, with nested,
+colored folders (Music/Drums, Music/Bass, Vocals/Lead|BGVs|Doubles|Adlibs) and tracks colored
+the way LUNA would color them. `tests/fixtures/arrivals.js` adds grey tracks that get
+"detected" (recolored) at 4 s and 7 s, to test the auto-sort wait.
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `manifest.json` | id `com.ahlstromaudio.auto_sort`, floating window, `run_hidden: true` and `unload_on_close: false` so auto-sort keeps running while hidden |
+| `icon.png`, `icon.svg` | The Add On's icon (manifest `icon`, 512 px, transparent corners), made 2026-12-03 from `icon.svg`: a stem's waveform splitting into three colored lanes. LUNA stores the icon but doesn't draw it in its menus yet (MANIFEST.md) |
+| `prefs.js` | `AddOnPrefs`, no DOM: settings in `luna.preferences.context('com.ahlstromaudio.auto_sort')` (keys `settings`, `presets`, `colorMap`, `instrumentMap`), one-time migration from `localStorage` `autosort.v2` (backup kept as `autosort.v2.backup`), a coalescing saver |
+| `analysis.js` | `AddOnAnalysis`, no DOM: track → files via `session.sourceUsage()`, the instrument-label report (`instrumentDetermined`, each file's instrument/key/tempo analysis, detector classes), the live tracker, and `songInputs` (tempo candidates and chords per stem, harmonic stems still without chords) |
+| `song.js` | `SongLogic`, pure JS: key names and signatures, chord symbols → pitch classes, `estimateKey`, `estimateTempo`, `clipFixes` |
+| `newmix.js` | `NewMix`, no DOM: name patterns, the template list, the missing-stem check (`leafFolders` ids, `emptyFolders`), and `run`, the step machine (main.js passes import, detection wait, sort and song as hooks) |
+| `song-session.js` | `SongSession`, no DOM: the session's tempo and key now, `apply` (stems keep their speed and place in time), `detectChords` (ruler put back), the applied song saved in the session |
+| `logic.js` | `AddOnLogic`, no DOM: categories, name rules, color learning, presets and rule matching, folder paths, grouping, sort/apply, recolor, detection wait, saved per-track categories, preset memory in the session, a LUNA group per folder (`groupFolders`), name cleanup (`cleanName`, `nameChanges`, `renameTracks`) |
+| `stems.js` | `StemLogic`, pure JS: WAV/AIFF decode, stereo verdicts, conversions, L/R pairing, WAV encode |
+| `importer.js` | `StemImport`: finds and reads files through LUNA, analyzes them, imports via LUNA's import or directly, swaps converted tracks in |
+| `main.js` | The window: tabs Tracks / Import / Presets / Settings, selection, batch edits, auto-sort, settings |
+| `index.html` | Layout and styles (dark UI, accent `#F7C449`) |
+| `tests/add-on.test.js` | Sorting, presets, colors, grouping, detection wait, saved categories, name cleanup, a group per folder |
+| `tests/stems.test.js` | Decode/encode round trips, verdicts, conversions, pairing |
+| `tests/import.test.js` | Analysis, direct import, and the LUNA-import route with a stand-in `importFile` |
+| `tests/prefs.test.js` | Preferences round trip, migration, saver |
+| `tests/analysis.test.js` | Files by track, instrument-label report, tracker, song inputs (fixture `tests/fixtures/analysis.js`) |
+| `tests/song.test.js` | Keys and signatures (all 24), chord parsing, key and tempo estimates on the measured LUNA data |
+| `tests/newmix.test.js` | Name patterns, template order, missing-stem check, full runs (success, options off, a failed step) |
+| `tests/song-session.test.js` | Apply with stems kept at their own speed and in time, a user's stretch left alone, tempo changes left alone, Detect Chords with the ruler restored, song memory |
+
+Scripts are classic `<script>` tags that set globals (`AddOnPrefs`, `AddOnLogic`,
+`AddOnAnalysis`, `SongLogic`, `SongSession`, `NewMix`, `StemLogic`, `StemImport`). Tests import them for their side effects after setting `globalThis.Luna`.
+
+## How it works
+
+**Classification** (`classify`, 0.5). Each track gets a category (drums, perc, bass, guitars, keys, synths,
+strings, vocals, fx). First match wins:
+1. a category saved in the session (set by the user, or recorded by a sort before it recolored the track), via `saved`;
+2. a **clear name**, a word in `NAME_RULES`, via `name`;
+3. **LUNA's opinion** (`lunaOpinion`): the track's `instrumentDetermined`, via `luna`, else the file's `analysis.instrument` at or above `minInstrumentConfidence` (0–100, default 50), via `analysis`. Labels map through `INSTRUMENT_MAP`, overridden by `settings.instrumentMap`;
+4. the learned **color map** (LUNA color → category), via `color`;
+5. a **descriptor-only name** (`WEAK_NAME_RULES`: acoustic, electric, amp, riff, stab, chords), via `name`.
+
+Clear names beat LUNA (Connor's decision, 2026-12-02, after LUNA was confidently wrong on named stems).
+- When a name decides and LUNA's category differs, the row's `hint` carries LUNA's answer. The UI shows a "LUNA: Vocal" button; clicking it saves LUNA's category.
+- Rule keywords also match LUNA's label when LUNA agrees with the category, so `Guitars/Acoustic` catches a track LUNA heard as "Acoustic Guitar".
+- Rows carry `lunaLabel` and `lunaKnown`. `unknownLabels(rows)` feeds Settings > Troubleshooting.
+
+**LUNA's analysis, live** (`AddOnAnalysis.createTracker`):
+- Follows every track's files through `sourceUsage()` and `source.analysis.watch()`.
+- Per track: the most confident instrument, and `done` once every file has an instrument `md5`.
+- A new analysis node arrives with no data, so it reloads the analysis when `kinds` changes.
+- `main.js` makes one tracker per bound session and disposes it on rebind.
+
+**Presets** (`normalizePreset`): `{ name, createMissing, order: 'deepest'|'top', rules[] }`.
+A rule is `{ category?, keywords?, color?, dest }`, and every condition it sets must hold.
+- `dest` is a folder path such as `Vocals/BGVs`. A bare name finds a uniquely named folder at any depth.
+- **Deepest folder wins** by default: the deepest resolved destination, then more conditions, then the higher rule.
+- "Build from this session's folders" (`presetFromSession`) turns a template's folder names into rules using `SUBTYPES` (BGVs, Harmonies, Adlibs, Doubles, Lead, Kick, Snare, Toms, OH, Rooms, Hats, Acoustic, Electric).
+- A category with only sub-folders and no plain folder gets a keyword-free rule to its `catchAll` sub-folder (only Lead has one), so "Vocal 1" goes to the lead bus; keyword rules have more conditions and still win. Drums have no catch-all on purpose.
+- The active preset's name is stored in the session (context `com.ahlstromaudio.auto_sort`), so templates remember it.
+- Presets and settings live in LUNA's preferences (`prefs.js`). `localStorage` (`autosort.v2`) is only a cache read before LUNA answers.
+
+**Sorting** (`apply`):
+- Missing folders are created first, each its own undo step.
+- Then all moves and recolors happen in **one** transaction ("Auto Sort").
+- Tracks go after a folder's existing children.
+- With `colorTracks`, each moved track takes its folder's color. Before that, the sort saves the track's category (context `com.ahlstromaudio.auto_sort.tracks`, record = track id, field `category`), so it's still known after the color changes.
+- Tracks already in another folder are left alone unless the user opts in or picks a destination by hand.
+
+**Auto-sort** (`createDetector`):
+- A new track counts as detected when `instrumentDetermined` arrives, or the tracker says all its files are analyzed (`detected(id)`, or `added(..., { detected })`).
+- With `colorChange` (Settings "Also count a color change as detection", default on), a color change from the arrival color, or arriving in a learned color, also counts.
+- The importer's two waits (the convert swap, and sorting after import) use the same signals via `isDetected`. Sorting after import now waits on both routes.
+- Sorting waits for every new track to be detected plus `quietSec` (3) of no changes, or `maxSec` (20) at most.
+- It never sorts during playback.
+- Only tracks that arrive while the window is open count. Tracks the importer brings in are left to the importer.
+
+**Teaching colors** (`teachableColors`). A category correction teaches the track's color only when:
+- the color isn't learned yet,
+- the track wasn't recolored by the add-on,
+- and no other track wearing that color looks like a different instrument.
+
+This guard exists because unrecognized tracks share one color. Without it, one fix relabeled all of them.
+
+**Import.**
+- `StemImport.expand` uses `luna.gui.listAllFiles`. A folder chosen or dropped is added to LUNA's allowed folders.
+- `read` gets bytes from `luna.gui.serveMediaFile` via **XHR** (fetch refuses `file://` on Windows).
+- Analysis compares RMS of L, R and L−R with −80 dBFS. Verdicts: mono, fake, left, right, stereo, silent, multi, unknown. True stereo is never converted.
+- Default actions come from Settings: fake → mono (L+R); one side → mono of that side; mono → keep (dual mono optional); `.L`/`.R`, `_L`/`_R`, `-Left`/`-Right` pairs → merged (a space-separated "OH L" is not a pair).
+- Converted WAVs keep their sample rate and bit depth.
+
+Two import routes:
+- `'direct'` is the default since 0.5: LUNA analyzes files on this route too. Settings saved by 0.4 keep `'luna'` until changed.
+- `'luna'`: `session.importFile(path)` = LUNA's own File > Import. Only this route also gets `instrumentDetermined` and LUNA's color, and only for files new to the session. Converted files can't be written to disk, so with `detectConverted` the original goes through LUNA first. After detection, `uploadFile` + `newTrack` + `insertClip` makes the converted track, copies LUNA's name and color onto it, and deletes the original.
+- `'direct'` route: `importPath`/`uploadFile` + `newTrack` + `insertClip` with `lengthFollows: 'time'`, so a later tempo change doesn't stretch a stem. Clip length uses the tempo map (`timeline.tickAtSeconds`), falling back to the analyzed duration while `source.length` is still 0.
+
+HTML-dropped `File`s (browser only) have no path, so they are always uploaded.
+
+**Song tempo and key** (0.5 milestone 3; the Song box at the top of the Tracks tab):
+- Inputs: `AddOnAnalysis.songInputs(session, { categoryOf })` reads each non-render file's tempo candidates and chord analysis, with the track's category from the Tracks tab's rows. Refreshed when the tracker sees new analysis (debounced 1 s, only while the box is open) and on bind.
+- **Tempo** (`estimateTempo`): category weights drums 6, perc 4, bass 1, the rest 0.25 to 0.5. Candidates in the noise bands (36.5–39.5, 41.5–44.5, 55.5–58.5) are dropped. Each candidate votes weight × score ÷ its file's total score (half for `clamped`). Votes are folded into [70, 140) and clustered within 1%. The answer is the strongest vote's own bpm, so the drums' octave stands, with ½× and 2× buttons. "Uncertain" when under half the weight agrees or no drums/perc took part.
+- **Key** (`estimateKey`): chord symbols → pitch classes (root counts 1.5×, a slash bass 0.5 more), weighted by seconds and category (keys, guitars, synths, strings 2; bass 1.5; vocals 1; drums, perc, fx 0). Each stem is also weighted by `fit⁴`, its best single-scale share, so a misdetected stem (round 4's electric piano) is outvoted. Score = Krumhansl correlation + 2 × (in-scale share − 1). The relative key is offered when within 20%. On round 4's chords this gives C major / A minor; without the fit weighting it gave G major.
+- **Detect key**: `musical.chords.detect({ clip, trackUid, timeoutMs })` on up to 3 harmonic stems without chords (bass > keys > guitars > synths > strings, longest first; Connor's order, 2026-12-02). Detect Chords writes the ruler, so the ruler is snapshotted and put back (`setChords(snapshot, { replaceRange })` or `clearChords()`), unless Settings "Keep chords from Detect key" is on.
+- **Apply** (`SongSession.apply`): tempo only in a single-tempo session (`setTempoInEffectAt(bpm, 0)`). Then `setKeySignature(sf, isMinor, 0)`. Separate undo steps: `setKeySignature` and `clip.move` wait for a push, so neither can go in a transaction. Clips (`clipRestores`): every clip's start, end and source span are noted in seconds before the tempo change. After it settles:
+  - An audio clip that played at its own speed (length = source span) and whose length in seconds changed was **stretched by LUNA**. Seen 2026-12-03: 90 BPM stems imported into a 120 session, Apply set 90, and they played at 67.5 (LUNA's detect tempo read the drums as 135), so the clip kept its ticks even though the importer asks for `lengthFollows: 'time'` (or the stems came in through LUNA's import, which uses the track's setting). `unstretch` inserts a copy (`copyOf`: gain, fades, name) at the old time and length with `lengthFollows: 'time'` and deletes the stretched clip: one undo step each. `length_follows` can only be set when a clip is made.
+  - Any other clip whose start moved is moved back with `clip.move(tickAtSeconds(old))`.
+  - An audio clip that was already stretched (length ≠ source span) is the user's stretch: left alone, counted as `stretched` and reported.
+  - Mock: `delete_clip` removes the uid from every lane, and `finishTake` names every clip `take1`, so tests give each clip its own uid with `insertClip`. The applied tempo and key are saved in the session (context `com.ahlstromaudio.auto_sort`, record `song`, field `value`, JSON).
+- Key signatures follow the spelling given (Gb major −6, F# major 6). Over 7 gets respelled (D# major → −3). Keys known only by pitch class use the display spelling: fewer accidentals, sharps on a tie.
+
+**New Mix** (0.5 milestone 4; the first tab):
+- Template list: `luna.workspace.templates({ factory: false })`, tagged `auto-sort` first ("Your mix templates"), starred default in `settings.newMix.defaultTemplate`, "Use with Auto Sort" = `workspace.addTag(uid, 'auto-sort')`.
+- Name from `settings.newMix.pattern` (default `{artist} - {song} ({version})`); empty parts drop their separators, file-name characters become `-`.
+- Folder: chosen per mix, remembered per artist (`dirByArtist`, lower-cased) and as `lastDir`; none = LUNA's default.
+- Stems share the Import tab's list (`importItems`), so stereo choices are made on the Import tab ("Review").
+- `NewMix.run` steps: save the open session (option, default on; the SDK has no "unsaved changes" flag, so it can't ask Save/Don't save) → `createSession` (raw `new_session_from_template` with a session uid made here) and `loadSession` under `suppressProgress` → set `sessions.focusedUid` → `gui.setPage('timeline')` so LUNA shows the session, not its home screen → wait for `bindSession` (nudged after 3 s) and pick the preset → `importStems` → `waitForDetection` → `sortNow` → tempo and key (`always`: Detect Chords if no chords, apply tempo unless uncertain, apply the best key; `ask`: open the Song bar with the estimate) → save (option, default on). Stops at the first failed step and leaves everything in place.
+- **`load_session` answers only once the session has loaded, and a request waits 10 s** (websocket `requestTimeoutMs`). A full mix template takes longer (measured 2026-12-03). `NewMix.loadSession` treats that timeout as "still loading" and polls `loaded` (up to 180 s) by asking LUNA each time (`luna.raw.get('/sessions/<uid>')`, reply `{ properties: { loaded: { value } } }`), then `session.reload()`. **The SDK's `session.loaded` only changes on a push, and the push can be missed**: seen 2026-12-03, a New Mix started from LUNA's home screen with no session open made and opened the session, then waited the full 3 minutes. With a session open, closing it re-read the list, which hid this. The timeout error now says whether LUNA listed the session at all. The SDK's `createFromTemplate` makes its own uid and throws on that timeout, which is why a retry made a second session; New Mix doesn't use it.
+- **Reading the new session can outlast a request** (seen 2026-12-03 after the cold-start fix: "get /sessions/<uid> did not answer within 10000 ms" in the bind step). `session.ready()` reads the whole session in one request, and **the SDK keeps a failed `ready()` and returns it on every later call**, so Continue failed the same way at once. Now: the window connects with `requestTimeoutMs: 30000`, and `NewMix.readySession` (used by the bind step and `bindSession`) retries a timed-out ready() after clearing `session.readyPromise` and `session.watchRelease` (SDK internals), for up to 180 s.
+- **Third LUNA run** (2026-12-03, a client mix, 56 stems, with the Mac's disk nearly full): create and bind worked. 13 stems failed in `/workspace/import_file` (11 `uasrv.filesystem_error`, 2 `uasrv.missing_field`) and the final `save_session` answered `uasrv.invalid_property`; the disk was full right after, so all of it is taken to be the full disk (not proven). Auto-sort also sorted New Mix's stems itself after its 20 s wait, so New Mix's sort step reported "0 sorted". Fixed the same day:
+  - Auto-sort ignores new tracks while New Mix runs (`trackArrived` checks `newMixRunning`), as it already did for the Import tab.
+  - `AddOnLogic.explainError(error, 'file'|'save')` turns those codes into "check there's free space" messages, keeping LUNA's code; the importer's failures and the save step use it.
+  - Stems that didn't import (not the convert-swap failures, whose track is in) stay listed on the Import tab, after New Mix and after an Import, to import again. The report groups failed stems by reason.
+- **Working overlay** (`working()` in main.js, `#busy` in index.html): covers the window during New Mix, Import and Detect key, with the step, elapsed time and a detail line; New Mix's create and bind steps add a note that LUNA may look frozen. `createMix` now resets its running flag in `finally`, so a thrown error can't leave the button dead.
+- **Continue**: a stopped run is kept (`nmStopped`); the button becomes "Continue from <step>", and `run({ resume })` skips done steps and reuses `state.sessionUid`, so a retried create only loads the copy already made. "Start over" forgets the stopped run. Name, template and folder are locked while a made session is pending.
+- **Preset**: the one picked on the tab; else the one saved in the template's session storage; else `settings.newMix.presetByTemplate[templateUid]`; else built now with `presetFromSession` from the template's folders (named after the template, remembered per template and in the new session). Only with no readable folder names does it fall back to the active preset.
+- Report: imported, sorted, unsorted names, failed stems, **template folders with no stems** (innermost folders noted by id before the import; names can be unread right after load), the song note.
+- `runImport` was split into `importStems` and `waitForDetection` for this; the Import tab uses them too.
+
+**Groups and names** (0.5 milestone 5):
+- **A group per folder** (Settings, off by default; New Mix has its own option): after a sort that moved tracks, `groupFolders` makes a group named after each destination folder holding the tracks directly inside it, with `settings.groupAttributes` (default mix + edit). A group with the folder's name (case ignored) gets only the tracks it lacks (LUNA lets a member in twice, fact 216). Each group is its own undo step; it runs after the sort's transaction.
+- **Name cleanup** (`cleanName`): drops a file extension, a leading track number, bounce words (`BOUNCE_WORDS`), the song and artist (also run together, "MySong"), extra words from Settings, and tempo like "120bpm"; underscores become spaces; separators left at the ends go; an all-caps or all-lower name gets title case, keeping `NAME_ACRONYMS` (BGV, DBL, OH, DI…). Nothing left → the original. A trailing number stays ("Kick 2").
+- Where: Tracks tab "Clean up names…" (a before → after list with checkboxes, for the selection or every track, optional song and artist), Settings "Clean up the names of imported stems" (off), New Mix "Clean up stem names" (on, with the form's artist and song). On import it runs before detection and sorting, so the sort reads clean names.
+- Renames use `track.rename` (marked as the user's name, fact 165). It waits to show the name, so it can't go in a transaction: **one undo step per track**.
+
+## SDK facts learned the hard way
+
+- **`session.newFolder` inside `session.transaction` hangs**: LUNA holds updates until commit, and newFolder waits for its folder to appear. Create folders before the transaction. `moveToFolder` and `color.set` are fine inside one.
+- Moving a track into a folder makes LUNA reroute its main output to the nearest summing folder, or to master for a container. Custom routing is lost, so the README warns about it.
+- `session.storage.context(id)`: `load()`, `value(record, field)`, `add` for a new field, `set` for an existing one, `remove`.
+- Selection: read `session.context.selectionTracks`; write with `session.selectTimeline({ tracks })`.
+- Raw escape hatch for unknown properties: `luna.raw.get(track.path, { properties: true, children: false, commands: false })`. Settings > Troubleshooting > "Inspect selected tracks" uses it.
+- Track colors are ARGB ints. Compare with `>>> 0`.
+- **Right after a session loads, its folders' names (and folder modes) may not be read yet.** Wait for `session.buses.membersReady()`, and note folders by id, not path, when the check comes later.
+- `luna.sessions.createFromTemplate` in the mock doesn't focus the new session; New Mix sets `sessions.focusedUid` itself. The mock copies a template's tracks but not its folders.
+- **Clip uids aren't unique across tracks** (the mock's are all `take1`). Key clips by `clip.path`. In the mock, `extract_chords` with a bare `clip_uid` finds the first clip with that uid, so a probe of Detect key on the analysis fixture runs on the wrong track and its job waits for a track that never finishes. Hence `timeoutMs` on `detect`.
+
+- `luna.preferences.context(name)` is shared by every Add On; `get`/`set` are async. Settings load from web storage first, then preferences win once connected, so `bindControls()` runs twice (keep it idempotent; `Luna.onPathDrop` is guarded).
+- The SDK refuses request paths containing whitespace. Give mock tracks space-free ids and set names separately.
+
+**Mock quirks to remember in tests:**
+- All mock tracks start the same blue (`0xFF0000FF`), like LUNA's unrecognized color.
+- A new nested folder is placed **first** in its parent, so session order is not creation order.
+- `importFile` (gui `import_files`) isn't mocked, so the test swaps in a stand-in.
+- Uploaded or local-copied sources report `length: 0`.
+- `engine.finishTake(session, track)` returns the clip uid; its source is `src_<track>_<clip>` with origin 1 (recording).
+- `ua-builder probe` takes its screenshot before `--expr` runs; do clicks inside `--wait` and use `--settle`.
+
+## LUNA's analysis, as measured (LUNA 3.1.2, 2026-12-02)
+
+From "Show LUNA's instrument labels" on 13 test stems (all 120 BPM, C major / A minor), imported
+both through LUNA's import and directly. Answers spec 7.1 checks 1, 3 and part of 4.
+
+- **Instrument classes** (file `analysis.instrument.classes`, 14, in this order): `Bass`, `Drums`,
+  `Acoustic Guitar`, `Electric Guitar`, `Misc`, `Organ`, `Acoustic Piano`, `Electric Piano`,
+  `Strings`, `Synths`, `Vocal`, `Guitar`, `Keys`, `Undefined`. The track-level
+  `instrumentDetermined` uses the same strings (seen: `Vocal` on both). No perc or fx class.
+- **Confidence is 0 to 100**, not 0 to 1 (seen 51.02 to 100). `minInstrumentConfidence` default is 50.
+- **Which route sets what:**
+  - File analysis (`instrument`, `tempo`, `transients`, `silence`) runs on **both** routes, including `importPath`/`uploadFile`.
+  - `track.instrumentDetermined` is set **only on LUNA's own import** (`importFile`). It stays `null` on every directly imported track.
+  - So for direct imports, classification and the detection signal must come from the file analysis.
+- **Detection signal:** `analysis.instrument.md5` becomes non-null when done. Its `count` stays **0** even when finished, so don't use `count`.
+- **Accuracy:** right on acoustic guitar (93.88), acoustic piano (69.39), bass (100), drums (100), electric guitar (100), electric piano (97.92), strings (81.25) and vocals (70.21, 100).
+  Wrong with high confidence on string stab → `Vocal` (95.12), synth → `Vocal` (76.6), organ → `Synths` (69.39) and synth → `Misc` (51.02).
+  **Confidence doesn't separate right from wrong**, so the name-disagreement hint (spec 2.1) matters.
+- **No key analysis on import.** No file had a `key` node. The only key LUNA stores comes from Detect Chords (`extract_chords`, fact 203), in `analysis.chord.key`. That command also writes chords onto the session's chord ruler.
+- **Tempo:**
+  - `tempoIsConstant` was `false` on **every** file, even drums at exactly 120. The spec's "skip non-constant files" rule would skip everything.
+  - Drums 120.0, bass 119.19 (`clamped`), vocal 121.89, so rhythmic stems land near the real tempo.
+  - Sustained or melodic stems all answered about 38.2, with alternatives near 57.3 and 42.9 (about 120/π and 180/π). Treat that as noise, not tempo.
+  - Candidate fields: `bpm`, `bpmNote`, `bpmDotted`, `timeSigNum`, `timeSigDen`, `firstBeatOfBar`, `score`, `clamped`, `isConstant`, plus per-beat arrays `beats` and `alt_beats0` to `alt_beats2`. There's no `tickPerBeat`. The scales of `score` and `isConstant` are not yet seen; the report now prints them.
+- The same file imported twice kept one source uid across both imports.
+
+Second round (same session, piano stem re-imported through LUNA's import, then Detect Chords):
+- **`instrumentDetermined` stayed `null` on a LUNA import of a file the session already had.**
+  - LUNA reused the existing source, with the same uid and analysis md5. It didn't recolor the track (it kept `#99ccb9`) and didn't label it.
+  - The one LUNA import that did get a label ("Vocal") was the first import of that file.
+  - Working theory: **LUNA labels and colors a track only when it analyzes a new file.** Not yet confirmed on a fresh session.
+- Consequence: the 0.4 color-based detector waited its full `maxSec` twice for that import (convert-swap wait, then post-import sort wait). A batch through LUNA's import took about 48 s.
+  - The file analysis's `instrument.md5` was there from the start. With it as the detection signal, the waits end at once.
+- **Detect Chords stores no key.** The `chord` analysis held only `version` and `data` (11 chords), with no `key`. LUNA has no automatic key anywhere seen so far. The report now prints the chord labels, to see whether they carry Roman numerals.
+- **Tempo candidate fields:**
+  - `score` is not 0 to 1 (seen 1.257 and 0.622).
+  - `isConstant` is per candidate (1 or 0), while the file's `tempoIsConstant` stays false.
+  - `bpmNote` is a word (`quarter`), `bpmDotted` a boolean, and `firstBeatOfBar` is in `timeUnitS` units (ns).
+  - The piano's best candidate, 38.24 BPM, scored highest and is wrong.
+- ~~Possible LUNA tempo bug (×π)~~: ruled out in round 3. The piano gave 38.03 at 100 BPM, the same as at 120.
+- No track property marks detection finished. The track does have `tempo_analysis_enabled` and `tempo` (read-only, 0), which look like a separate live tempo follower, unrelated to file analysis.
+
+Third round (new stems at **100 BPM**, LUNA's import, files new to the session):
+- **Theory confirmed: LUNA labels and colors only files new to the session.**
+  - The new files got `instrumentDetermined`.
+  - The file's `instrument.md5` was already set while `instrumentDetermined` was still `null` (10:52:52). The label appeared later (by 10:53:31).
+  - **So the file analysis finishes first, and the track label and LUNA's color follow.**
+  - An unlabeled track wears `#99ccb9` before detection.
+- **`analysis.instrument.md5` is a digest of the result, not of the audio.**
+  - "vocal 2" at 120 BPM and at 100 BPM (two different files) have the same instrument md5 `a49b6218…`.
+  - It works as a "done" signal (non-null), and for caching identical results. Never treat it as a file id.
+- **LUNA's mistakes this round:** string stab → `Vocal`, synth → `Vocal`, strings → `Keys`. Right: acoustic piano (confidence 60), vocals.
+- **Name-rule fixes made after this round:**
+  - Auto Sort's names sent "acoustic piano" to Guitars and "string stab" to Synths, because the first category rule that hit won.
+  - Descriptor words (acoustic, elec/electric, amp, riff, stab, chords) are now `WEAK_NAME_RULES`. They decide only when no instrument word does.
+- **Tempo at 100 BPM:**
+  - Sustained stems still give about 38.0, with alternatives about 57.0 and 42.8. That is a fixed artifact of the detector, unrelated to the song's tempo, and it still scores highest (1.21). Ignore candidates in about 37 to 39, 56 to 58 and 42 to 44 unless a rhythmic stem agrees.
+  - Vocal: 74.89 (score 1.30), **99.36** (1.26), 148.80 (1.20). The true tempo was the second candidate, and the scores are close together. **Never use only the first candidate.**
+  - Rhythmic stems (drums, perc, bass) are the ones to trust (120.0 and 119.19 in round 1).
+
+Fourth round (Detect Chords on two stems, song in C major / A minor):
+- **Chord labels are plain symbols, with no Roman numerals and no key.** Piano: `Dm7`, `Em7`, `Am7`, all in key. Electric piano: `Em`, `Em7` in key, `D#maj7` and `Am7♭5` out of key.
+- Labels use `♭` (and presumably `♯`). Normalize with `Luna.normalizeChordName` and split with `Luna.parseChord`.
+- So the song key has to be **estimated from the chords**:
+  - Spell each chord's tones as pitch classes and weight them by the segment's `end - start` seconds.
+  - Sum over harmonic stems (keys, guitars, bass, synths, strings), then score all 24 keys against major and minor key profiles.
+  - Relative pairs (C major / A minor) will often be close, so offer both as the spec says.
+  - One noisy stem (the electric piano here) is outvoted when stems are combined.
+- Running it means calling `extract_chords` per stem (fact 203). That also writes chords onto the session's chord ruler, so it needs the user's OK.
+
+Fifth round (drums and bass at 100 BPM):
+- **Drums: exactly 100**, `score` 5.79, `isConstant` 1. The other candidates were 50 (4.64) and 133.3 (2.85).
+- **Bass: 112.5 (wrong)**, score 2.00, then 149.5 and 74.9. At 120 BPM the bass gave 119.19, so bass alone isn't reliable either.
+- `score` runs well above 1 for a clear rhythmic stem (5.8) and stays near 1 to 2 for guesses. So tempo should lean on the drums (perc) candidates with the highest score, use a bass and others only to break ties or pick the octave, and show "uncertain" when there are no drums.
+- Decision (Connor, 2026-12-02): **a track name that clearly names an instrument wins over LUNA.** LUNA decides when the name doesn't, and a disagreement shows a "LUNA thinks X" hint. This reverses spec 2.1.
+
+## Verify in LUNA first (open questions)
+
+Use the `verify-add-on` skill. In order:
+1. ~~Does `importFile` trigger detection?~~ Settled above: yes for `instrumentDetermined`, and file analysis runs on both routes.
+2. Where does `importFile` place the clip? The add-on sets the selection start to the target tick first. Check it lands at the session start or the playhead.
+3. ~~Timing~~ Settled in round 3: file analysis first, then the label and color, within about 40 s for one stem.
+4. ~~Drums and bass tempo at 100 BPM; chord label format~~ Settled in rounds 4 and 5.
+5. Check that `color.set` inside the sort transaction lands as one undo step in real LUNA.
+6. Check the swap of converted tracks: name, color, clip position, and that deleting the original is clean.
+7. Check that the window keeps auto-sorting while hidden (`run_hidden`).
+8. Song box: does the tempo estimate land on the true tempo for a real batch (100 and 120 BPM sets)? Does Detect key give C major / A minor?
+9. Apply: ~~is clip audio stretched?~~ Yes (2026-12-03, 90 → 67.5). ~~Do the stems play at their own speed after the fix?~~ Yes (2026-12-03). Still open: the status message (the message says "Kept N stems at their own speed")? Does the copied clip keep gain and fades, and play from its file (no render, fact 73)? Are tempo and key one undo step each?
+10. Detect key: how long does `extract_chords` take per stem, and does the ruler come back exactly as it was (one "Restore Chords" undo step)?
+11. (2026-12-03: after the fixed Apply, the drums clip read `length_follows: "time"`. That may be the copy Apply made, so it doesn't yet say whether the importer's own clips got `time`. Inspect a stem right after import, before Apply.) Does `insertClip` with `lengthFollows: 'time'` make a clip that keeps its length in seconds across a tempo change? The 67.5 stretch says not, or that those stems came through LUNA's import: which import route was set? Read a stem clip's `length_follows` with Settings > Troubleshooting > "Inspect selected tracks" (it now lists each track's clips, raw).
+12. New Mix: with a big template, does the create step now wait through the load (no timeout, one session)? Does `setPage('timeline')` bring up the new session? Does the preset built from the template's folders put stems in them?
+12a'. After a big template loads, does the bind step get through now (30 s requests, retried reads), and does Continue work if it doesn't?
+12a. New Mix from a cold start (LUNA's home screen, no session open): does create now go past the load? (Hung 2026-12-03 before the fix.)
+12b. New Mix with a session open: does LUNA close the old one, ask, or keep both open? Does the new one get focus on its own?
+13. Does the Auto Sort window stay open and rebind across the switch (no "didn't switch" error)?
+14. Does `directoryPath` land where chosen? How long does your mix template take to load (the create step allows 120 s)?
+15. Does `workspace.templates({ factory: false })` list your template, and does the `auto-sort` tag stick after "Use with Auto Sort"?
+16. Does `session.save()` on the old and the new session save as expected (no dialog)?
+17. Groups: do the groups show in LUNA's groups list with the right members and attributes? Does adding to an existing group work?
+18. Name cleanup: are the renames right on real bounce names, and does a preset loaded later keep them (`name_modified`)?
+19. Is one undo step per rename acceptable, or should cleanup use `name.set` in one transaction (losing the user-name mark)?
+
+## Conventions
+
+- **American English** in all UI text, docs and code comments ("color", "recognize", "analyze").
+- Keep logic in `logic.js`, `stems.js` and `importer.js` with no DOM, and test it there. `main.js` only wires the UI.
+- Every new behavior gets a MockEngine test. Run a browser probe for UI changes.
+- When the user changes data, put it in one undo step where the SDK allows (`session.transaction`).
+- Never delete a user's track. The only deletion is the importer's own just-imported original, during a convert swap.
+- Credit: the tempo-aware clip placement and deepest-folder-wins ordering follow Audioplanet's MIT-licensed [luna-import-export](https://github.com/audioplanet/luna-import-export) (its Sort tab is a simpler, name-only cousin of this add-on).
+
+## History
+
+- **0.1**: Sort by learned LUNA color, falling back to the name, into created category folders.
+- **0.2**: Presets with rules into existing template folders, nested paths, "Build from this session's folders", preset remembered in the session.
+- **0.3**: Multi-select and batch edits, two-way selection sync with LUNA, saved categories, recoloring on category change, tracks take their folder's color, list grouped by destination, auto-sort waits for detection, American spelling.
+- **0.4**: Stem importer (stereo/mono checks, L/R pairs, LUNA-import route with convert swap), dedicated Settings tab, collapsible folders, "Select folder's tracks", deepest folder wins.
+- **0.5** (2026-12-03): SDK 3.1.2 Update 2; settings and presets in LUNA's preferences (`prefs.js`, migrated from `localStorage`). LUNA's instrument detection in classification and auto-sort (track label or file analysis, clear names win, "LUNA: X" hint), detection on the direct route, which is now the default. Song bar: tempo and key estimated from LUNA's analysis, Detect key (Detect Chords with the ruler put back), Apply that keeps stems at their own speed and place in time. New Mix tab: session from a mix template, stems imported, sorted into the template's folders (preset built from them when it has none), tempo and key, saved, with Continue after a failed step and a missing-stem report. A LUNA group per folder, and name cleanup (Tracks tab review list, on import, on New Mix). Troubleshooting: LUNA's instrument labels, and Inspect with clips.
+
+## Ideas not built yet
+
+1. Gain staging on import (clip gain to a target peak or RMS).
+2. Skip or park silent stems; flag duplicates and sample-rate mismatches with the session.
+3. ~~Name cleanup~~ Built in 0.5.
+4. Track order inside folders per preset (Kick, Snare, Toms, OH, Room).
+5. ~~Missing-stem check~~ Built in 0.5 (New Mix report).
+6. References ("Ref", "Mix", "Rough") into a muted reference folder.
+7. Learn keywords from corrections ("Oohs 2" moved to BGVs → offer to add "oohs").
+8. ~~The add-on's own instrument classifier~~ Not needed: LUNA analyzes files on the direct route too.
+9. ~~A LUNA track group per folder~~ Built in 0.5.
+10. Apply the tempo and key after a sort (Ask/Always/Never), from the 0.5 spec's milestone 3.
+11. Gain staging could use LUNA's per-file `loudness` analysis (fact 205, untyped; `readRaw()`).
+12. Accept MIDI files on import (`session.importPath()` imports `.mid`).

@@ -1,0 +1,587 @@
+// Runs against Luna.MockEngine: no LUNA needed. `npm test`.
+import { describe, expect, it } from 'vitest';
+import { Luna } from '@uaudio/luna-builder-sdk';
+
+globalThis.Luna = Luna; // logic.js is a classic script that reads the Luna global
+await import('../logic.js');
+const logic = globalThis.AddOnLogic;
+
+// Colors standing in for what LUNA's recognition assigns.
+const RED = 0xffcc3333;
+const PURPLE = 0xff7744cc;
+const GREEN = 0xff33aa55;
+const PINK = 0xffee66aa;
+const GREY = 0xff808080;
+
+async function connected(tracks, colors = {}) {
+  const engine = new Luna.MockEngine();
+  engine.addSession('abc', { name: 'Demo', tracks });
+  for (const [id, color] of Object.entries(colors)) engine.setValue(`/sessions/abc/tracks/${id}`, 'color', color);
+  await engine.settled();
+  const luna = await Luna.connect({ port_: engine.port() });
+  const session = await luna.session();
+  await session.ready();
+  await session.buses.load();
+  return { engine, luna, session };
+}
+
+/** Build folders from paths, like a template: ['Vocals', 'Vocals/BGVs', ...]. */
+async function folders(engine, session, paths) {
+  for (const p of paths) {
+    const segs = p.split('/');
+    const parent = segs.length > 1 ? logic.resolvePath(session, segs.slice(0, -1).join('/')) : null;
+    await session.newFolder({ name: segs.at(-1), ...(parent ? { folderUid: parent.id } : {}) });
+  }
+  await engine.settled();
+}
+
+const contents = (session, path) => session.folderContents(logic.resolvePath(session, path)).map((c) => c.name.value);
+const DEFAULT = logic.defaultPreset();
+
+describe('names', () => {
+  it.each([
+    ['Kick In', 'drums'], ['KickOut_02', 'drums'], ['SnrTop', 'drums'], ['OH L', 'drums'], ['Bass Drum', 'drums'],
+    ['Shaker', 'perc'], ['Bass DI', 'bass'], ['808', 'bass'], ['Gtr Amp L', 'guitars'], ['Rhodes', 'keys'],
+    ['Pad', 'synths'], ['Cello', 'strings'], ['Lead Vox', 'vocals'], ['BGV 3', 'vocals'], ['Adlibs', 'vocals'],
+    ['Oohs', 'vocals'], ['Riser', 'fx'], ['Audio 7', null],
+    // Descriptor words (acoustic, electric, amp, stab, chords) only decide when no instrument
+    // word does: LUNA test, 2026-12-02, "acoustic piano" went to Guitars, "string stab" to Synths.
+    ['test 4 acoustic piano', 'keys'], ['test string stab', 'strings'], ['Electric Piano', 'keys'],
+    ['Piano Chords', 'keys'], ['test electric guitar', 'guitars'], ['Acoustic', 'guitars'], ['Elec 2', 'guitars'],
+    ['Amp', 'guitars'], ['Synth Stab', 'synths'], ['Stab', 'synths'], ['Chords', 'synths'], ['test organ', 'keys'],
+  ])('%s -> %s', (name, want) => {
+    expect(logic.categoryFromName(name)).toBe(want);
+  });
+
+  it.each([
+    ['Harmony 2', 'harm', true], ['BGVs L', 'bgv', true], ['AdLib 3', 'adlib', true], ['Ad Lib', 'adlib', true],
+    ['Vox Dbl', 'dbl', true], ['Charm Vox', 'harm', false], ['Bass', 'bs', false],
+  ])('%s has keyword %s: %s', (name, kw, want) => {
+    expect(logic.nameHasKeyword(name, kw)).toBe(want);
+  });
+});
+
+describe('color learning', () => {
+  it('learns colors from clear names and skips shared ones', async () => {
+    const { session } = await connected(['Kick', 'Snare', 'Bass DI', 'Vox', 'Audio 3', 'Gtr'], { Kick: RED, Snare: RED, 'Bass DI': PURPLE, Vox: GREY, 'Audio 3': GREY, Gtr: GREY });
+    const { colorMap, conflicts } = logic.learnColors(session);
+    expect(colorMap).toEqual({ [RED >>> 0]: 'drums', [PURPLE >>> 0]: 'bass' });
+    expect(conflicts[0].categories.sort()).toEqual(['guitars', 'vocals']);
+  });
+
+  it('classifies by learned color when the name says nothing', async () => {
+    const { session } = await connected(['Audio 7'], { 'Audio 7': RED });
+    const row = logic.rows(session, DEFAULT, { [RED >>> 0]: 'drums' })[0];
+    expect(row).toMatchObject({ category: 'drums', via: 'color', dest: 'Drums' });
+  });
+});
+
+describe('default preset', () => {
+  it('splits vocals into sub-folders, creating the nested folders', async () => {
+    const { engine, session } = await connected(['Lead Vox', 'Vox Dbl', 'BGV 1', 'BGV 2', 'Harmony Hi', 'Adlibs', 'Kick', 'Audio 9']);
+    const plan = logic.plan(session, DEFAULT);
+    expect(Object.fromEntries(plan.map((r) => [r.name, r.dest]))).toEqual({
+      'Lead Vox': 'Vocals', 'Vox Dbl': 'Vocals/Doubles', 'BGV 1': 'Vocals/BGVs', 'BGV 2': 'Vocals/BGVs',
+      'Harmony Hi': 'Vocals/Harmonies', Adlibs: 'Vocals/Adlibs', Kick: 'Drums',
+    });
+    engine.transactions.length = 0;
+    const { moved, created } = await logic.apply(session, plan);
+    await engine.settled();
+    expect(moved).toBe(7);
+    expect(created).toEqual(['Vocals', 'Vocals/Doubles', 'Vocals/BGVs', 'Vocals/Harmonies', 'Vocals/Adlibs', 'Drums']);
+    expect(engine.transactions).toEqual(['begin', 'commit']); // all moves, one undo step
+    expect(contents(session, 'Vocals/BGVs')).toEqual(['BGV 1', 'BGV 2']);
+    expect(contents(session, 'Vocals')).toContain('Lead Vox');
+    expect(contents(session, 'Vocals')).toContain('Doubles');
+    expect(logic.plan(session, DEFAULT, {}, { includeFoldered: true })).toEqual([]); // idempotent
+  });
+});
+
+describe('template presets', () => {
+  const TEMPLATE = ['Music', 'Music/Drums', 'Music/Drums/Kick', 'Music/Bass', 'Vocals', 'Vocals/Lead', 'Vocals/BGVs', 'Vocals/Doubles', 'Print'];
+
+  it('builds rules from a template session\'s folders', async () => {
+    const { engine, session } = await connected([]);
+    await folders(engine, session, TEMPLATE);
+    const { preset, unmatched } = logic.presetFromSession(session, 'Mix Template');
+    const summary = preset.rules.map((r) => `${r.category}${r.keywords ? '+' + r.keywords.split(',')[0] : ''} -> ${r.dest}`);
+    // Specific (keyword) rules first in a fixed order, Lead last; then one plain rule per category.
+    expect(summary.slice(0, 4)).toEqual([
+      'vocals+bgv -> Vocals/BGVs',
+      'vocals+dbl -> Vocals/Doubles',
+      'vocals+lead -> Vocals/Lead',
+      'drums+kick -> Music/Drums/Kick',
+    ]);
+    expect(summary.slice(4).sort()).toEqual(['bass -> Music/Bass', 'drums -> Music/Drums', 'vocals -> Vocals']);
+    expect(preset.createMissing).toBe(false);
+    expect(unmatched).toEqual(['Music', 'Print']);
+  });
+
+  it('sends plainly named vocals to the lead folder when the template has no Vocals folder', async () => {
+    // Connor's template (2026-12-03): four vocal buses side by side, no "Vocals" parent.
+    // Before the catch-all, "test 6 vocal 1" matched no rule and stayed unsorted.
+    const { engine, session } = await connected(['test 6 vocal 1', 'test 6 vocal 2', 'BGV 1', 'Vox Dbl', 'Adlib Hey']);
+    await folders(engine, session, ['LEAD VOX BUS', 'DBL VOX BUS', 'BGV VOX BUS', 'ADLIB VOX BUS', 'DRUM BUS']);
+    const { preset } = logic.presetFromSession(session, 'Ahlstrom');
+    expect(preset.rules.filter((r) => r.category === 'vocals' && !r.keywords).map((r) => r.dest)).toEqual(['LEAD VOX BUS']);
+    const dest = Object.fromEntries(logic.plan(session, preset).map((r) => [r.name, r.dest]));
+    expect(dest).toEqual({ 'test 6 vocal 1': 'LEAD VOX BUS', 'test 6 vocal 2': 'LEAD VOX BUS', 'BGV 1': 'BGV VOX BUS', 'Vox Dbl': 'DBL VOX BUS', 'Adlib Hey': 'ADLIB VOX BUS' });
+  });
+
+  it('files new tracks into the existing template folders without creating any', async () => {
+    const { engine, session } = await connected(['Kick In', 'Snare', 'Bass DI', 'Lead Vox', 'Lead Vox Dbl', 'BGV 1', 'Shaker']);
+    await folders(engine, session, TEMPLATE);
+    const preset = logic.presetFromSession(session).preset;
+    const foldersBefore = session.folders.length;
+    const plan = logic.plan(session, preset);
+    expect(Object.fromEntries(plan.map((r) => [r.name, r.dest]))).toEqual({
+      'Kick In': 'Music/Drums/Kick', Snare: 'Music/Drums', 'Bass DI': 'Music/Bass', 'Lead Vox': 'Vocals/Lead',
+      'Lead Vox Dbl': 'Vocals/Doubles', 'BGV 1': 'Vocals/BGVs',
+    });
+    // Shaker has no rule in this template, so it stays put.
+    expect(logic.rows(session, preset).find((r) => r.name === 'Shaker').dest).toBeNull();
+    const { created } = await logic.apply(session, plan);
+    await engine.settled();
+    expect(created).toEqual([]);
+    expect(session.folders.length).toBe(foldersBefore);
+    expect(contents(session, 'Music/Drums/Kick')).toEqual(['Kick In']);
+    expect(contents(session, 'Vocals/BGVs')).toEqual(['BGV 1']);
+  });
+
+  it('reports a missing destination instead of creating it', async () => {
+    const { session } = await connected(['Rhodes']);
+    const preset = logic.normalizePreset({ name: 'T', createMissing: false, rules: [{ category: 'keys', dest: 'Music/Keys' }] });
+    const row = logic.rows(session, preset)[0];
+    expect(logic.rowStatus(row, preset)).toBe('missing');
+    expect(logic.plan(session, preset)).toEqual([]);
+  });
+
+  it('appends after tracks already in a template folder', async () => {
+    const { engine, session } = await connected(['Lead Vox', 'Vox 2']);
+    await folders(engine, session, ['Vocals']);
+    await session.moveToFolder(['Lead Vox'], logic.resolvePath(session, 'Vocals'));
+    await engine.settled();
+    await logic.apply(session, logic.plan(session, DEFAULT));
+    await engine.settled();
+    expect(contents(session, 'Vocals')).toEqual(['Lead Vox', 'Vox 2']);
+  });
+
+  it('finds a single folder name nested anywhere', async () => {
+    const { engine, session } = await connected(['Kick']);
+    await folders(engine, session, ['Music', 'Music/Drums']);
+    const row = logic.rows(session, DEFAULT)[0];
+    expect(row).toMatchObject({ dest: 'Drums', destExists: true });
+    await logic.apply(session, logic.plan(session, DEFAULT));
+    await engine.settled();
+    expect(contents(session, 'Music/Drums')).toEqual(['Kick']);
+  });
+});
+
+describe('rules', () => {
+  it('needs every condition it sets: color + keyword', async () => {
+    const { session } = await connected(['Vox Dbl', 'Gtr Dbl', 'Vox 3'], { 'Vox Dbl': PINK, 'Vox 3': PINK, 'Gtr Dbl': RED });
+    const preset = logic.normalizePreset({
+      name: 'T', rules: [
+        { color: PINK, keywords: 'dbl', dest: 'Vocals/Doubles' },
+        { category: 'guitars', keywords: 'dbl', dest: 'Guitars/Doubles' },
+        { color: PINK, dest: 'Vocals' },
+      ],
+    });
+    const dest = Object.fromEntries(logic.rows(session, preset).map((r) => [r.name, r.dest]));
+    expect(dest).toEqual({ 'Vox Dbl': 'Vocals/Doubles', 'Gtr Dbl': 'Guitars/Doubles', 'Vox 3': 'Vocals' });
+  });
+
+  it('first matching rule wins and empty rules never match', async () => {
+    const { session } = await connected(['BGV 1']);
+    const preset = logic.normalizePreset({ name: 'T', rules: [{ dest: 'Anything' }, { category: 'vocals', dest: 'Vocals' }, { keywords: 'bgv', dest: 'BGVs' }] });
+    expect(logic.rows(session, preset)[0]).toMatchObject({ dest: 'Vocals', rule: 1 });
+  });
+
+  it('a hand-picked destination overrides the rules and moves foldered tracks', async () => {
+    const { engine, session } = await connected(['Vox']);
+    await folders(engine, session, ['Vocals', 'Vocals/Lead', 'Old']);
+    await session.moveToFolder(['Vox'], logic.resolvePath(session, 'Old'));
+    await engine.settled();
+    expect(logic.plan(session, DEFAULT)).toEqual([]); // in another folder: kept
+    const plan = logic.plan(session, DEFAULT, {}, { overrides: { Vox: 'Vocals/Lead' } });
+    expect(plan[0]).toMatchObject({ dest: 'Vocals/Lead', manual: true });
+    await logic.apply(session, plan);
+    await engine.settled();
+    expect(contents(session, 'Vocals/Lead')).toEqual(['Vox']);
+  });
+});
+
+describe('session memory', () => {
+  it('remembers the preset inside the session', async () => {
+    const { session } = await connected(['Kick']);
+    expect(await logic.rememberedPreset(session)).toBeNull();
+    await logic.rememberPreset(session, 'Mix Template');
+    expect(await logic.rememberedPreset(session)).toBe('Mix Template');
+    await logic.rememberPreset(session, 'Default');
+    expect(await logic.rememberedPreset(session)).toBe('Default');
+  });
+});
+
+describe('colors follow folders', () => {
+  it('a sort gives each moved track its folder color, in the same undo step', async () => {
+    const { engine, session } = await connected(['Lead Vox', 'Vox Dbl', 'BGV 1', 'Kick']);
+    engine.transactions.length = 0;
+    const { recolored } = await logic.apply(session, logic.plan(session, DEFAULT));
+    await engine.settled();
+    expect(recolored).toBe(4);
+    const color = (n) => session.tracks.byId(n).color.value >>> 0;
+    expect(color('Lead Vox')).toBe(logic.colorForFolderName('Vocals') >>> 0);
+    expect(color('Vox Dbl')).toBe(logic.colorForFolderName('Doubles') >>> 0);
+    expect(color('BGV 1')).toBe(logic.colorForFolderName('BGVs') >>> 0);
+    expect(color('Kick')).toBe(logic.colorForFolderName('Drums') >>> 0);
+    expect(new Set([color('Lead Vox'), color('Vox Dbl'), color('BGV 1')]).size).toBe(3);
+    // Folder creation steps come first, then one transaction for all moves and recolors.
+    expect(engine.transactions.filter((t) => t === 'begin')).toHaveLength(1);
+  });
+
+  it('uses the template folder\'s own color', async () => {
+    const { engine, session } = await connected(['BGV 1']);
+    await folders(engine, session, ['Vocals', 'Vocals/BGVs']);
+    await logic.resolvePath(session, 'Vocals/BGVs').color.set(PINK);
+    await engine.settled();
+    await logic.apply(session, logic.plan(session, logic.presetFromSession(session).preset));
+    await engine.settled();
+    expect(session.tracks.byId('BGV 1').color.value >>> 0).toBe(PINK >>> 0);
+  });
+
+  it('can leave track colors alone', async () => {
+    const { engine, session } = await connected(['Kick'], { Kick: RED });
+    await logic.apply(session, logic.plan(session, DEFAULT), { colorTracks: false });
+    await engine.settled();
+    expect(session.tracks.byId('Kick').color.value >>> 0).toBe(RED >>> 0);
+  });
+
+  it('matchFolderColors recolors tracks already in folders', async () => {
+    const { engine, session } = await connected(['Kick', 'Snare'], { Kick: RED, Snare: RED });
+    await folders(engine, session, ['Drums']);
+    const drums = logic.resolvePath(session, 'Drums');
+    await drums.color.set(PURPLE);
+    await session.moveToFolder(['Kick', 'Snare'], drums);
+    await engine.settled();
+    expect(await logic.matchFolderColors(session)).toEqual(['Kick', 'Snare']);
+    await engine.settled();
+    expect(session.tracks.byId('Snare').color.value >>> 0).toBe(PURPLE >>> 0);
+  });
+});
+
+describe('saved categories', () => {
+  it('a saved category beats color and name, and survives in the session', async () => {
+    const { session } = await connected(['Audio 1', 'Kick'], { 'Audio 1': RED });
+    await logic.saveCategories(session, { 'Audio 1': 'keys', Kick: 'perc' });
+    const saved = await logic.loadSavedCategories(session);
+    expect(saved).toEqual({ 'Audio 1': 'keys', Kick: 'perc' });
+    const rows = logic.rows(session, DEFAULT, { [RED >>> 0]: 'drums' }, { categories: saved });
+    expect(rows.map((r) => [r.name, r.category, r.via, r.dest])).toEqual([['Audio 1', 'keys', 'saved', 'Keys'], ['Kick', 'perc', 'saved', 'Perc']]);
+    await logic.saveCategories(session, { Kick: null, 'Audio 1': 'synths' });
+    expect(await logic.loadSavedCategories(session)).toEqual({ 'Audio 1': 'synths' });
+  });
+
+  it('learning skips tracks the add-on recolored', async () => {
+    const { session } = await connected(['Kick', 'BGV'], { Kick: RED, BGV: PINK });
+    const { colorMap } = logic.learnColors(session, {}, { skip: { BGV: 'vocals' } });
+    expect(colorMap).toEqual({ [RED >>> 0]: 'drums' });
+  });
+
+  it('category color prefers the learned LUNA color', () => {
+    expect(logic.categoryColor('drums', { [RED >>> 0]: 'drums' })).toBe(RED >>> 0);
+    expect(logic.categoryColor('drums', {})).toBe(logic.category('drums').color);
+  });
+});
+
+describe('grouped table', () => {
+  it('groups rows by where they will land, folders in session order, unsorted last', async () => {
+    const { engine, session } = await connected(['Rhodes', 'Kick', 'BGV 1', 'Audio 3', 'Snare', 'Lead Vox']);
+    await folders(engine, session, ['Drums', 'Vocals', 'Vocals/BGVs']);
+    const preset = logic.presetFromSession(session).preset;
+    const rows = logic.rows(session, preset);
+    const groups = logic.groupRows(session, rows, preset).map((g) => [g.path, g.rows.map((r) => r.name)]);
+    expect(groups).toEqual([
+      ['Drums', ['Kick', 'Snare']],
+      ['Vocals', ['Lead Vox']],
+      ['Vocals/BGVs', ['BGV 1']],
+      [null, ['Rhodes', 'Audio 3']],
+    ]);
+  });
+
+  it('a row moves to its new group when its destination changes', async () => {
+    const { engine, session } = await connected(['Kick', 'Vox']);
+    await folders(engine, session, ['Drums', 'Vocals']);
+    const preset = logic.presetFromSession(session).preset;
+    const rows = logic.rows(session, preset, {}, { overrides: { Vox: 'Drums' } });
+    expect(logic.groupRows(session, rows, preset).map((g) => [g.path, g.rows.map((r) => r.name)])).toEqual([['Drums', ['Kick', 'Vox']]]);
+  });
+
+  it('shows folders a sort will create', async () => {
+    const { session } = await connected(['BGV 1']);
+    const groups = logic.groupRows(session, logic.rows(session, DEFAULT), DEFAULT);
+    expect(groups.map((g) => [g.path, g.folder, logic.hex(g.color)])).toEqual([['Vocals/BGVs', null, logic.hex(logic.colorForFolderName('BGVs'))]]);
+  });
+});
+
+describe("LUNA's instrument detection", () => {
+  const labeled = async (tracks, labels = {}, colors = {}) => {
+    const c = await connected(tracks, colors);
+    for (const [id, label] of Object.entries(labels)) c.engine.setValue(`/sessions/abc/tracks/${id}`, 'instrument_determined', label);
+    await c.engine.settled();
+    await c.luna.settled();
+    return c;
+  };
+  const byName = (rows) => Object.fromEntries(rows.map((r) => [r.name, r]));
+
+  it("maps LUNA's 14 classes, case-insensitively, with user overrides", () => {
+    expect(logic.instrumentCategory('Electric Guitar')).toEqual({ category: 'guitars', known: true });
+    expect(logic.instrumentCategory('acoustic piano')).toEqual({ category: 'keys', known: true });
+    expect(logic.instrumentCategory('Vocal')).toEqual({ category: 'vocals', known: true });
+    expect(logic.instrumentCategory('Misc')).toEqual({ category: null, known: true });
+    expect(logic.instrumentCategory('Undefined')).toEqual({ category: null, known: true });
+    expect(logic.instrumentCategory('Theremin')).toEqual({ category: null, known: false });
+    expect(logic.instrumentCategory(null)).toEqual({ category: null, known: false });
+    expect(logic.instrumentCategory('Misc', { misc: 'fx' })).toEqual({ category: 'fx', known: true });
+    expect(logic.instrumentCategory('Vocal', { vocal: '' })).toEqual({ category: null, known: true });
+    const classes = ['Bass', 'Drums', 'Acoustic Guitar', 'Electric Guitar', 'Misc', 'Organ', 'Acoustic Piano', 'Electric Piano', 'Strings', 'Synths', 'Vocal', 'Guitar', 'Keys', 'Undefined'];
+    for (const c of classes) expect(logic.instrumentCategory(c).known).toBe(true);
+  });
+
+  it('a clear name wins over LUNA, and the row shows what LUNA thinks', async () => {
+    // LUNA's real mistakes from 2026-12-02: synth -> Vocal, string stab -> Vocal, strings -> Keys.
+    const { session } = await labeled(['synth 2', 'string stab', 'Strings', 'Audio 12'], { 'synth 2': 'Vocal', 'string stab': 'Vocal', Strings: 'Keys', 'Audio 12': 'Electric Guitar' });
+    const r = byName(logic.rows(session, DEFAULT));
+    expect(r['synth 2']).toMatchObject({ category: 'synths', via: 'name', hint: { category: 'vocals', label: 'Vocal' } });
+    expect(r['string stab']).toMatchObject({ category: 'strings', via: 'name', hint: { category: 'vocals' } });
+    expect(r.Strings).toMatchObject({ category: 'strings', via: 'name', hint: { category: 'keys', label: 'Keys' } });
+    expect(r['Audio 12']).toMatchObject({ category: 'guitars', via: 'luna', hint: null, lunaLabel: 'Electric Guitar' });
+  });
+
+  it('LUNA beats a learned color and a descriptor-only name', async () => {
+    const { session } = await labeled(['Audio 7', 'Acoustic', 'Kick'], { 'Audio 7': 'Bass', Acoustic: 'Acoustic Piano' }, { 'Audio 7': RED, Kick: PURPLE });
+    const r = byName(logic.rows(session, DEFAULT, { [RED >>> 0]: 'drums', [PURPLE >>> 0]: 'bass' }));
+    expect(r['Audio 7']).toMatchObject({ category: 'bass', via: 'luna' });
+    expect(r.Acoustic).toMatchObject({ category: 'keys', via: 'luna', hint: null });
+    expect(r.Kick).toMatchObject({ category: 'drums', via: 'name', hint: null }); // a clear name beats a color too
+  });
+
+  it("uses the file's analysis when the track has no label, above the confidence floor", async () => {
+    const { session } = await labeled(['Audio 3', 'Audio 4', 'Audio 5']);
+    const analysis = { 'Audio 3': { instrument: 'Acoustic Piano', confidence: 60 }, 'Audio 4': { instrument: 'Drums', confidence: 40 }, 'Audio 5': { instrument: 'Misc', confidence: 90 } };
+    const r = byName(logic.rows(session, DEFAULT, {}, { analysis, minConfidence: 50 }));
+    expect(r['Audio 3']).toMatchObject({ category: 'keys', via: 'analysis', lunaLabel: 'Acoustic Piano' });
+    expect(r['Audio 4']).toMatchObject({ category: null, via: null }); // below 50
+    expect(r['Audio 5']).toMatchObject({ category: null, via: null });
+  });
+
+  it('a saved category beats everything and shows no hint', async () => {
+    const { session } = await labeled(['synth 2'], { 'synth 2': 'Vocal' });
+    const [row] = logic.rows(session, DEFAULT, {}, { categories: { 'synth 2': 'fx' } });
+    expect(row).toMatchObject({ category: 'fx', via: 'saved', hint: null });
+  });
+
+  it('labels Auto Sort does not know fall through, and are listed', async () => {
+    const { session } = await labeled(['Audio 1', 'Vox'], { 'Audio 1': 'Theremin', Vox: 'Vocal' });
+    const r = byName(logic.rows(session, DEFAULT));
+    expect(r['Audio 1']).toMatchObject({ category: null, lunaLabel: 'Theremin', lunaKnown: false });
+    expect(logic.unknownLabels(logic.rows(session, DEFAULT))).toEqual(['Theremin']);
+    const mapped = byName(logic.rows(session, DEFAULT, {}, { instrumentMap: { theremin: 'synths' } }));
+    expect(mapped['Audio 1']).toMatchObject({ category: 'synths', via: 'luna' });
+  });
+
+  it("LUNA's label picks a sub-folder when it agrees with the category", async () => {
+    const { engine, session } = await labeled(['Audio 4', 'Gtr 2', 'Piano'], { 'Audio 4': 'Acoustic Guitar', 'Gtr 2': 'Electric Guitar', Piano: 'Acoustic Piano' });
+    await folders(engine, session, ['Guitars', 'Guitars/Acoustic', 'Guitars/Electric', 'Keys']);
+    const preset = logic.presetFromSession(session).preset;
+    const r = byName(logic.rows(session, preset));
+    expect(r['Audio 4'].destPath).toBe('Guitars/Acoustic');
+    expect(r['Gtr 2'].destPath).toBe('Guitars/Electric');
+    expect(r.Piano.destPath).toBe('Keys'); // "Acoustic" in LUNA's label doesn't make a piano a guitar
+  });
+
+  it('learns colors from what LUNA labeled, not from names', async () => {
+    // LUNA colors a track by its own detection, so its label is what the color means.
+    const { session } = await labeled(['Audio 1', 'synth 2', 'Loop'], { 'Audio 1': 'Drums', 'synth 2': 'Vocal' }, { 'Audio 1': RED, 'synth 2': PINK, Loop: RED });
+    const { colorMap } = logic.learnColors(session);
+    expect(colorMap).toEqual({ [RED >>> 0]: 'drums', [PINK >>> 0]: 'vocals' });
+  });
+});
+
+describe('waiting for detection', () => {
+  it('a track marked detected (LUNA label or file analysis) needs no color change', () => {
+    const d = logic.createDetector({ quietMs: 3000, maxMs: 20000 });
+    d.added('a', GREY, 0);
+    d.added('b', GREY, 0, {}, { detected: true });
+    expect(d.status(3000)).toMatchObject({ total: 2, detected: 1, ready: false });
+    d.detected('a', 3500);
+    expect(d.status(6500)).toMatchObject({ detected: 2, ready: true });
+  });
+
+  it('with colorChange off, a recolor alone is not detection', () => {
+    const d = logic.createDetector({ quietMs: 1000, maxMs: 20000, colorChange: false });
+    d.added('a', GREY, 0);
+    d.changed('a', RED, 100);
+    expect(d.status(5000)).toMatchObject({ detected: 0, ready: false });
+  });
+
+  it('waits for every new track to be recolored, then for quiet', () => {
+    const d = logic.createDetector({ quietMs: 3000, maxMs: 20000 });
+    d.added('a', GREY, 0);
+    d.added('b', GREY, 100);
+    expect(d.status(4000)).toMatchObject({ total: 2, detected: 0, ready: false });
+    d.changed('a', RED, 4000);
+    d.changed('b', PURPLE, 5000);
+    expect(d.status(6000).ready).toBe(false); // only 1 s quiet
+    expect(d.status(8000)).toMatchObject({ detected: 2, ready: true });
+  });
+
+  it('counts a known LUNA color on arrival as detected', () => {
+    const d = logic.createDetector({ quietMs: 3000 });
+    d.added('a', RED, 0, { [RED >>> 0]: 'drums' });
+    expect(d.status(3000).ready).toBe(true);
+  });
+
+  it('gives up waiting on an unrecognized track after maxMs', () => {
+    const d = logic.createDetector({ quietMs: 3000, maxMs: 20000 });
+    d.added('a', GREY, 0);
+    expect(d.status(10000).ready).toBe(false);
+    expect(d.status(20000)).toMatchObject({ ready: true, timedOut: true });
+  });
+
+  it('renames and other activity restart the quiet period', () => {
+    const d = logic.createDetector({ quietMs: 3000 });
+    d.added('a', RED, 0, { [RED >>> 0]: 'drums' });
+    d.activity(2500);
+    expect(d.status(4000).ready).toBe(false);
+    expect(d.status(5500).ready).toBe(true);
+  });
+});
+
+describe('teaching colors from corrections', () => {
+  it('teaches a color only no other instrument wears', async () => {
+    const { session } = await connected(['Audio 1', 'Kick', 'Audio 2', 'Pad'], { 'Audio 1': GREY, Kick: GREY, 'Audio 2': PINK, Pad: RED });
+    expect(logic.teachableColors(session, ['Audio 1'], 'keys')).toEqual([]); // Kick is also grey
+    expect(logic.teachableColors(session, ['Audio 2'], 'keys')).toEqual([String(PINK >>> 0)]);
+    expect(logic.teachableColors(session, ['Pad'], 'synths', { [RED >>> 0]: 'drums' })).toEqual([]); // already learned
+    expect(logic.teachableColors(session, ['Audio 2'], 'keys', {}, { 'Audio 2': 'keys' })).toEqual([]); // recolored by the add-on
+  });
+});
+
+describe('deepest folder wins', () => {
+  it('a deeper destination beats a higher rule', async () => {
+    const { session } = await connected(['BGV 1', 'Lead Vox']);
+    const preset = logic.normalizePreset({ name: 'T', rules: [{ category: 'vocals', dest: 'Vocals' }, { keywords: 'bgv', dest: 'Vocals/BGVs' }] });
+    expect(logic.rows(session, preset).map((r) => r.dest)).toEqual(['Vocals/BGVs', 'Vocals']);
+    expect(logic.rows(session, { ...preset, order: 'top' }).map((r) => r.dest)).toEqual(['Vocals', 'Vocals']);
+  });
+
+  it('measures depth by where the folder really is', async () => {
+    const { engine, session } = await connected(['BGV 1']);
+    await folders(engine, session, ['Music', 'Music/Vocals', 'Music/Vocals/BGVs', 'Vox']);
+    // "BGVs" is found at Music/Vocals/BGVs (depth 3), deeper than "Vox".
+    const preset = logic.normalizePreset({ name: 'T', rules: [{ category: 'vocals', dest: 'Vox' }, { keywords: 'bgv', dest: 'BGVs' }] });
+    expect(logic.rows(session, preset)[0]).toMatchObject({ dest: 'BGVs', destPath: 'Music/Vocals/BGVs' });
+  });
+
+  it('at equal depth, more conditions win', async () => {
+    const { session } = await connected(['Vox Dbl']);
+    const preset = logic.normalizePreset({ name: 'T', rules: [{ category: 'vocals', dest: 'Vox' }, { category: 'vocals', keywords: 'dbl', dest: 'Dbls' }] });
+    expect(logic.rows(session, preset)[0].dest).toBe('Dbls');
+  });
+
+  it('tracksInFolder includes sub-folders', async () => {
+    const { engine, session } = await connected(['Lead', 'BGV 1', 'Kick']);
+    await folders(engine, session, ['Vocals', 'Vocals/BGVs', 'Drums']);
+    await session.moveToFolder(['Lead'], logic.resolvePath(session, 'Vocals'));
+    await session.moveToFolder(['BGV 1'], logic.resolvePath(session, 'Vocals/BGVs'));
+    await session.moveToFolder(['Kick'], logic.resolvePath(session, 'Drums'));
+    await engine.settled();
+    expect(logic.tracksInFolder(session, 'Vocals').sort()).toEqual(['BGV 1', 'Lead']);
+    expect(logic.tracksInFolder(session, 'Vocals/BGVs')).toEqual(['BGV 1']);
+  });
+});
+
+describe('name cleanup', () => {
+  const c = (name, ctx) => logic.cleanName(name, ctx);
+  it('strips file extensions, track numbers, bounce words, the song and artist, and tempo', () => {
+    expect(c('03_MySong_Lead Vox_BOUNCE.wav', { song: 'My Song' })).toBe('Lead Vox');
+    expect(c('test 6 vocal 1', { song: 'test 6' })).toBe('Vocal 1');
+    expect(c('Maris - Lights - BGV 2', { artist: 'Maris', song: 'Lights' })).toBe('BGV 2');
+    expect(c('12 Kick In 120bpm')).toBe('Kick In');
+    expect(c('(07) Snare Top - Stem')).toBe('Snare Top');
+    expect(c('Gtr L Print', { words: ['print'] })).toBe('Gtr L');
+  });
+  it('fixes all capitals or all lower case, keeping acronyms', () => {
+    expect(c('LEAD VOX DBL')).toBe('Lead VOX DBL');
+    expect(c('bgv harmony hi')).toBe('BGV Harmony Hi');
+    expect(c('oh l')).toBe('OH L');
+    expect(c('Rhodes McCartney')).toBe('Rhodes McCartney'); // mixed case is left alone
+  });
+  it('keeps the name when nothing would be left, and leaves clean names alone', () => {
+    expect(c('Audio 6')).toBe('Audio 6');
+    expect(c('Lights', { song: 'Lights' })).toBe('Lights');
+    expect(c('Lead Vox')).toBe('Lead Vox');
+    expect(c('Kick 2')).toBe('Kick 2'); // a number at the end is part of the name
+  });
+
+  it('lists the changes for the given tracks and renames them as LUNA does', async () => {
+    const { engine, session } = await connected(['t1', 't2', 't3']);
+    const names = { t1: '01_Song_Kick.wav', t2: 'Lead Vox', t3: 'BASS DI' };
+    for (const [id, n] of Object.entries(names)) engine.setValue(`/sessions/abc/tracks/${id}`, 'name', n);
+    await engine.settled();
+    const changes = logic.nameChanges(session, null, { song: 'Song' });
+    expect(changes).toEqual([{ id: 't1', from: '01_Song_Kick.wav', to: 'Kick' }, { id: 't3', from: 'BASS DI', to: 'Bass DI' }]);
+    expect(logic.nameChanges(session, ['t2', 't3']).map((x) => x.id)).toEqual(['t3']);
+    expect(await logic.renameTracks(session, changes)).toBe(2);
+    await engine.settled();
+    expect(session.tracks.items.map((t) => t.name.value)).toEqual(['Kick', 'Lead Vox', 'Bass DI']);
+    // Marked as the user's name, so a preset loaded later keeps it.
+    expect(engine.requests.filter((r) => r.verb === 'set' && /name_modified/.test(JSON.stringify(r)))).toHaveLength(2);
+  });
+});
+
+describe('a group per folder', () => {
+  it('makes a group named after each folder that got tracks, or adds to one already there', async () => {
+    const { engine, session } = await connected(['kick', 'snare', 'bass', 'vox', 'shaker']);
+    for (const [id, n] of Object.entries({ kick: 'Kick', snare: 'Snare', bass: 'Bass DI', vox: 'Lead Vox', shaker: 'Shaker' })) engine.setValue(`/sessions/abc/tracks/${id}`, 'name', n);
+    await engine.settled();
+    await folders(engine, session, ['Drums', 'Bass', 'Vocals', 'Keys']);
+    await session.groups.load();
+    // A Bass group already holds the bass track.
+    await session.groups.add({ name: 'Bass', attributes: ['mix'], members: ['bass'] });
+    const preset = logic.normalizePreset({ name: 'T', createMissing: false, rules: [{ category: 'drums', dest: 'Drums' }, { category: 'bass', dest: 'Bass' }, { category: 'vocals', dest: 'Vocals' }] });
+    const plan = logic.plan(session, preset);
+    await logic.apply(session, plan);
+    await engine.settled();
+    const r = await logic.groupFolders(session, plan, { attributes: ['mix', 'edit'] });
+    expect(r).toEqual({ made: ['Drums', 'Vocals'], updated: [] }); // Bass already had its track
+    await engine.settled();
+    await session.groups.load();
+    const g = Object.fromEntries(session.groups.items.map((x) => [x.name.value, [...(x.members.value ?? [])].sort()]));
+    expect(g).toEqual({ Bass: ['bass'], Drums: ['kick', 'snare'], Vocals: ['vox'] });
+    expect(session.groups.items.find((x) => x.name.value === 'Drums').attributes.value).toEqual(['edit', 'mix']);
+    // Sorting more into Drums later adds to its group.
+    engine.addTrack('abc', 'hat', { name: 'Kick 2' });
+    await engine.settled();
+    await session.tracks.membersReady();
+    const plan2 = logic.plan(session, preset).filter((x) => x.id === 'hat');
+    expect(plan2).toHaveLength(1);
+    await logic.apply(session, plan2);
+    await engine.settled();
+    expect(await logic.groupFolders(session, plan2)).toEqual({ made: [], updated: ['Drums'] });
+  });
+});
+
+describe('explainError', () => {
+  const L = globalThis.AddOnLogic;
+  const err = (code) => Object.assign(new Error(`post /workspace/import_file: ${code}`), { code });
+  it("turns LUNA's write errors into words, keeping the code", () => {
+    expect(L.explainError(err('uasrv.filesystem_error'))).toMatch(/^LUNA couldn't copy the file into the session folder\. Check there's free space.*\(LUNA: uasrv\.filesystem_error\)$/);
+    expect(L.explainError(err('uasrv.missing_field'))).toMatch(/out of disk space.*uasrv\.missing_field/);
+    expect(L.explainError(err('uasrv.invalid_property'), 'save')).toMatch(/refused to save.*File > Save.*uasrv\.invalid_property/);
+    expect(L.explainError(err('uasrv.filesystem_error'), 'save')).toMatch(/couldn't write the session to disk/);
+    // The code is found in the message when the error carries none.
+    expect(L.explainError(new Error('post /x: uasrv.filesystem_error'))).toMatch(/LUNA: uasrv\.filesystem_error/);
+    expect(L.explainError(new Error('something else'))).toBe('something else');
+  });
+});

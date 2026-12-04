@@ -1,0 +1,257 @@
+# Auto Sort
+
+A LUNA Add On by Ahlstrom Audio, for Universal Audio's LUNA (3.1.2 or newer).
+
+![Auto Sort's Tracks tab: stems sorted into a mix template's buses, with the song's tempo and key](screenshot.png)
+
+A LUNA Add On that files tracks into folders. Each track gets a category (Drums, Vocals, ...),
+from a track name that names the instrument, LUNA's own instrument detection, a learned LUNA
+color, or your own pick. A **preset**
+then decides which folder it goes to: an existing folder in your template, or one it creates.
+Sorted tracks take their folder's color, so a lead, a double, a BGV and an adlib are all
+"Vocals" but read apart at a glance.
+
+It can also start a whole mix from your template (**New Mix**), import stems with stereo and
+mono checks (**Import**), estimate and set the song's tempo and key (**Song**), make a LUNA
+group per folder, and clean up stem names.
+
+**New in 0.5:** LUNA's instrument detection, the New Mix tab, the Song bar (tempo and key),
+groups per folder, name cleanup, and settings kept in LUNA's preferences instead of the
+window's storage (moved over the first time 0.5 opens).
+
+## Install in LUNA
+
+Download `luna-auto-sort.lunaaddon` from the [latest release](https://github.com/ahlstromaudio/luna-auto-sort/releases/latest)
+and double-click it, or from a clone of this repository run `npx ua-builder install`.
+Open it from LUNA's **Add Ons** menu.
+
+## New Mix tab
+
+Starts a mix in one go: a new session from your mix template, with the stems imported,
+sorted into the template's folders, the tempo and key set, and the session saved.
+
+1. **Template**: your templates, with the ones tagged for Auto Sort first. "Use with Auto Sort"
+   tags one; "☆ Default" preselects it every time.
+2. **Name**: Artist, Song, Version. The session name follows the pattern (default
+   `{artist} - {song} ({version})`); a part left empty drops out with its separator.
+3. **Where**: a folder for the session, remembered per artist. Otherwise LUNA's default.
+4. **Stems**: choose a folder or files. They're checked for fake stereo as on the Import tab;
+   "Review on the Import tab" lets you change how each comes in.
+5. **Options**: the preset (default: the one saved in the template; if it has none, Auto Sort
+   builds one from the template's folders the first time and reuses it), tempo and key (set them,
+   estimate and let you check, or leave the template's), save the open session first, save
+   the new one when done.
+
+**Create mix** shows each step as it runs, and LUNA switches to the new session's timeline once
+it has loaded. If a step fails, it stops there and leaves what's done in place; the button
+becomes **Continue**, which picks up from that step in the same session (no second copy).
+**Start over** forgets the stopped run. The report lists stems left unsorted and **template folders that got no stems**, so
+a missing stem stands out.
+
+## Import tab
+
+Choose a folder (or files), or drop them on the window. Folders are read recursively. Every
+WAV and AIFF is analyzed before anything goes into the session:
+
+| Analysis | Default | Set in Settings > Stereo and mono |
+| --- | --- | --- |
+| Stereo, same audio on both sides | → mono (L+R) | or mono (left), or keep stereo |
+| Stereo, audio on one side only | → mono (that side) | or keep stereo |
+| Mono | keep mono | or → stereo (dual mono) |
+| `.L` / `.R` (or `_L`/`_R`, `-Left`/`-Right`) mono pair | merged into one stereo track | or two mono tracks |
+| True stereo | never converted | |
+
+Detection compares the RMS of the left channel, the right channel and their difference with
+−80 dBFS. Each row's **Bring in as** can be changed before importing. Converted files keep
+their sample rate and bit depth. FLAC, MP3 and other formats go in unanalyzed.
+
+**How files go in** (Settings > Import):
+
+- **Directly** (default): the add-on makes each track and places the clip itself. Fast and
+  predictable. LUNA still analyzes every new file (instrument, tempo), and Auto Sort reads
+  that analysis, so detection works on this route too.
+- **Through LUNA's import**: each file goes through LUNA's own File > Import. On top of the
+  file analysis, LUNA also labels and colors the track, but only for a file the session didn't
+  already have. The add-on can't write converted audio to disk, so with *let LUNA detect the
+  original first* on, a converted file goes in as the original, LUNA detects it, and then a
+  converted track replaces it with the name and color LUNA gave it.
+
+With **Sort into folders after importing** on, the importer waits until LUNA has analyzed the
+new tracks' files (or labeled them), then sorts just those tracks. Stems go in at the session
+start or the playhead. Auto-sort leaves tracks the importer brings in to the importer.
+
+*Not yet verified in LUNA:* where File > Import places the clip (the add-on sets the
+selection start first).
+
+## Tracks tab
+
+Tracks are listed under the folder they will land in: your session's folders in session
+order, then folders a sort would create, then **Unsorted**. Change a track's category or
+destination and it moves to its new group right away.
+
+- **Select** with click, Shift-click (range) and Cmd-click (add/remove), the row checkboxes,
+  or a group's checkbox. With **Sync selection with LUNA** on, selecting here selects those
+  tracks in LUNA and the other way around.
+- **Batch edit**: with tracks selected, use **Set category…** / **Set destination…** in the
+  blue bar, or just change the dropdown on any selected row; it applies to the whole selection.
+- **Category**: saved in the session, so it survives recoloring. With **Changing a category
+  recolors the track in LUNA** on, the track is recolored to that category's color (or to its
+  folder's color if it's already in place). The tag after it says where the category came
+  from: **name**, **LUNA** (LUNA's label for the track, or its analysis of the file),
+  **color** (a learned LUNA color) or **saved** (your pick, or recorded by a sort). Hover it
+  for what LUNA heard.
+- **LUNA: …** after a category means the name decided and LUNA heard something else. Click it
+  to use LUNA's answer (it's saved like any category you pick).
+- **Destination**: *Rule N* is where the preset sends it. Pick a folder to override it for
+  this track, or *Don't move*.
+- **Folders collapse**: click ▾ on a folder to hide its tracks, or use **Collapse all** /
+  **Expand all**. The add-on remembers which are collapsed.
+- **Select folder's tracks** on a folder selects every track in it and its sub-folders, here
+  and in LUNA, ready for LUNA's own commands. To make groups automatically, see "Groups and name cleanup".
+- **Sort** moves every track marked in yellow; **Sort selected** only the selection. All the
+  moves and recolors are one undo step; any folder it had to create is its own step before that.
+
+## LUNA's detection
+
+Each track's category comes from, first match wins:
+
+1. **Saved**: a category you picked (or a sort recorded).
+2. **A clear name**: a track name with an instrument word ("Kick", "Strings", "synth 2").
+   Clear names win over LUNA because LUNA can be confidently wrong on clearly named stems
+   (in testing: synth and string stab → Vocal, strings → Keys).
+3. **LUNA's label** for the track, else **LUNA's analysis of the file** at or above the
+   confidence set in Settings (50% by default). LUNA's 14 labels map to categories: Bass,
+   Drums, Acoustic/Electric Guitar and Guitar, Organ, Acoustic/Electric Piano and Keys, Strings,
+   Synths, Vocal. Misc and Undefined fall through.
+4. **A learned LUNA color.**
+5. **A descriptor-only name** ("Acoustic", "Stab", "Amp").
+
+LUNA's label also picks a sub-folder: a track LUNA heard as "Acoustic Guitar" goes to a
+`Guitars/Acoustic` rule's folder whatever it's named. A label Auto Sort doesn't know appears
+under Settings > Troubleshooting with a category to pick.
+
+**Auto-sort new tracks** sorts a new track once LUNA is done with it: when every file it uses
+has been analyzed or LUNA labels it (and, with *Also count a color change as detection*, when
+LUNA recolors it). It then waits until nothing has changed for a few seconds (3 by default),
+or 20 seconds at most. The header shows "Waiting for LUNA: 3 of 8 new tracks detected"
+meanwhile, and it never sorts during playback. Only tracks that arrive while the window is open
+are auto-sorted; tracks already in the session are left for you.
+
+**Show LUNA's instrument labels** and **Inspect selected tracks** (Settings > Troubleshooting)
+show what LUNA's detection and analysis hold for each track, as text to copy.
+
+## Groups and name cleanup
+
+- **A group per folder** (Settings > Groups and names, and a New Mix option): after a sort,
+  each folder that got tracks gets a LUNA group of the same name with those tracks (mix and
+  edit by default; pick the attributes in Settings). A group already named like the folder
+  gets the new tracks added.
+- **Clean up names…** on the Tracks tab lists every change before it happens: track numbers,
+  bounce words (bounce, stem, export, print…), "120bpm", the song and artist if you type them,
+  and all-caps or all-lower names put in title case (BGV, DBL, OH and the like stay in capitals).
+  Untick any you want to keep, then Rename. It works on the selected tracks, or all of them.
+  Settings can also clean up imported stems automatically, and New Mix does it with the song
+  and artist from its form. Each rename is its own undo step.
+
+## Song tempo and key
+
+The **Song** bar at the top of the Tracks tab estimates the song's tempo and key from LUNA's
+analysis of your stems. Its summary shows even while it's closed, for example "100 BPM · C major or A minor".
+
+- **Tempo** comes mostly from the drums and percussion, which LUNA gets right. Bass and other
+  stems only help. Sustained stems give a fixed 38/43/57 BPM whatever the song, and those
+  guesses are ignored (struck through in the table). Use ½× and 2× if it picked half or double time.
+  With no drums, the tempo is marked uncertain.
+- **Key**: LUNA doesn't find keys on import. **Detect key** runs LUNA's Detect Chords on up to
+  three harmonic stems, in this order: bass, keys, guitars, synths, then strings, and estimates the key from the chords, weighted by
+  how long each one plays. Detect Chords writes LUNA's chord ruler. Auto Sort puts the ruler back
+  as it was unless Settings > Song says to keep the chords. Relative keys (C major and A minor)
+  share their notes; when they're close, both are offered.
+- **Apply** sets the session's tempo and key. Stems keep their own speed and stay where they are in
+  time: a stem LUNA would stretch to the new tempo is put back at its real length (one undo step
+  per stem). A clip you stretched yourself follows the new tempo, and Apply says so. The tempo is only set in a
+  session with one tempo; a tempo map with changes is left alone. The tempo and the key are
+  separate undo steps.
+
+## Presets
+
+A preset is an ordered list of rules. Each rule has up to three conditions and a destination:
+
+| Condition | Matches when |
+| --- | --- |
+| Category | the track is that instrument |
+| Name has any of | the name contains any of the comma-separated keywords, at the start of a word ("harm" finds "Harmony 2", "adlib" finds "Ad Lib") |
+| Color | the track is exactly that color |
+
+Every condition a rule sets must hold. When several rules match a track, **the deepest
+destination wins** (Vocals + `bgv` → `Vocals/BGVs` beats Vocals → `Vocals`, wherever they sit
+in the list), then the rule with more conditions, then the higher one. A preset can switch to
+*the highest rule wins* instead.
+Destinations are folder paths (`Vocals/BGVs`, `Music/Drums/Kick`); a single name with no `/`
+also finds that folder nested anywhere, as long as only one folder has that name.
+
+### From a template
+
+1. Open your template and click **Presets → Build from this session's folders**. Folders named
+   for a part ("BGVs", "Harmonies", "Adlibs", "Doubles", "Lead", "Kick", "OH", ...) get a
+   category plus keywords; folders like "Drums" or "Vocals" get a category. Folders it can't
+   read ("Music", "Print") are listed so you can add rules by hand. With vocal sub-folders
+   but no plain "Vocals" folder, vocals whose names say nothing more ("Vocal 1") go to the
+   Lead folder.
+2. Check the rules, then **save the template**. The preset name is stored in the session, so
+   every session made from the template opens with that preset picked.
+
+Template presets only use folders that exist, so the plugins and sends on them stay in use,
+and tracks take your template's folder colors. The **Default** preset creates its folders
+(Drums, Bass, ... and Vocals/BGVs, Harmonies, Adlibs, Doubles, each with its own shade).
+
+**Export / import** shows every preset (and the learned colors) as JSON for another computer.
+
+## Learned colors
+
+**Learn colors** maps each color LUNA uses to an instrument, from the tracks LUNA labeled
+(else from tracks whose names make it obvious). A color shared by different instruments (often LUNA's color for tracks it didn't
+recognize) is skipped. Changing a track's category also teaches its color, but only when no
+other track wearing that color looks like a different instrument. Tracks the add-on has
+recolored are never learned from.
+
+**Routing note:** LUNA reroutes a moved track's main output to the folder it lands in
+(summing) or to the master (container). On new imports that's what you want; check custom
+routing after sorting.
+
+## Settings
+
+Everything that isn't a per-session action lives on the **Settings** tab: sorting and color
+behavior, selection sync, new folder type, the auto-sort wait and LUNA's detection, import
+route and placement, the stereo and mono rules, groups and names, the Song options, learned
+colors, and Troubleshooting (LUNA's instrument labels, and an inspector for the selected tracks
+and their clips). Settings and presets are saved in LUNA's preferences, so an update or
+reinstall of the Add On doesn't lose them.
+
+## Develop
+
+```sh
+npm install   # devDependency expects the SDK cloned at ../sdk/luna-builder-sdk; edit package.json if not
+npm test      # runs against Luna.MockEngine, no LUNA needed
+npx ua-builder serve   # http://localhost:8790/?engine=mock to try it without LUNA
+```
+
+`logic.js` holds classification, rules, grouping, colors, groups, name cleanup and the
+detection wait; `analysis.js` reads LUNA's file analysis; `song.js` estimates tempo and key and
+`song-session.js` applies them; `newmix.js` runs New Mix; `prefs.js` keeps settings;
+`stems.js` reads, analyzes, converts and writes audio; `importer.js` brings stems into LUNA.
+None of them touch the DOM. `main.js` is the window.
+
+The importer's tempo-aware clip placement follows the approach in Audioplanet's
+[Import/Export](https://github.com/audioplanet/luna-import-export) add-on (MIT), and its
+deepest-folder-wins rule order was their idea too.
+
+Tests: `npm test` runs 163 tests against the SDK's mock LUNA engine. How it was built, what was
+measured in real LUNA and the decisions along the way are in [CLAUDE.md](CLAUDE.md); the plan
+for 0.5 is [AUTO-SORT-0.5-SPEC.md](AUTO-SORT-0.5-SPEC.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE). `vendor/luna.global.js` is Universal Audio's LUNA Builder SDK under
+the Apache License 2.0 (see [vendor/](vendor/)). LUNA is a trademark of Universal Audio, Inc.;
+this Add On is not made or endorsed by Universal Audio.

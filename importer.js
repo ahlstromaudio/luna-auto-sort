@@ -1,0 +1,291 @@
+// Auto Sort: the stem importer's LUNA side. Finds and reads files, analyzes them with
+// StemLogic, and brings them into the session.
+//
+// Two ways in:
+//   'luna'   LUNA's own File > Import (session.importFile), one file at a time. This is the
+//            route LUNA's instrument detection is most likely to run on, so tracks arrive
+//            named and colored the way LUNA does it.
+//   'direct' the add-on makes each track and places the clip itself (importPath or
+//            uploadFile, then newTrack and insertClip). Faster and fully predictable, but
+//            LUNA's detection probably doesn't see these tracks: categories then come from
+//            names and the colors you've taught.
+//
+// A file the add-on converts (stereo to mono, mono to stereo, an L/R pair merged) can't go
+// through LUNA's import as converted audio: the add-on can't write files to disk. With
+// `detectConverted`, the original goes through LUNA's import first, LUNA's detection runs on
+// it, and then a converted track takes its place with the name and color LUNA gave it.
+
+const StemImport = {
+  ADD_ON_ID: 'com.ahlstromaudio.auto_sort',
+
+  // ---- Finding files ------------------------------------------------------------------------
+
+  /**
+   * Expand dropped or chosen paths into audio files: folders are read recursively (they must
+   * be in LUNA's allowed folders; choosing or dropping a folder asks for that). Hidden files
+   * are skipped. Returns paths in natural order.
+   */
+  async expand(luna, paths) {
+    const out = [];
+    for (const p of paths) {
+      let listed = null;
+      try {
+        listed = await luna.gui.listAllFiles(p);
+      } catch {
+        listed = null; // a file, or a folder LUNA won't list
+      }
+      if (listed) {
+        for (const f of listed.files) if (!f.isDirectory && StemLogic.AUDIO_EXT.test(f.name) && !f.name.startsWith('.')) out.push(f.path);
+      } else if (StemLogic.AUDIO_EXT.test(p)) out.push(p);
+    }
+    return [...new Set(out)].sort(StemLogic.naturalCompare);
+  },
+
+  /** The bytes of a file LUNA can serve to this add-on. XHR, since fetch() refuses file:// on Windows. */
+  async read(luna, path) {
+    const url = await luna.gui.serveMediaFile(StemImport.ADD_ON_ID, path);
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', url);
+      xhr.responseType = 'arraybuffer';
+      xhr.onload = () => (xhr.status === 0 || (xhr.status >= 200 && xhr.status < 300) ? resolve(new Uint8Array(xhr.response)) : reject(new Error(`couldn't read ${path} (${xhr.status})`)));
+      xhr.onerror = () => reject(new Error(`couldn't read ${path}`));
+      xhr.send();
+    });
+  },
+
+  // ---- Analysis -----------------------------------------------------------------------------
+
+  /**
+   * Analyze files into import items. `read(path)` -> bytes. `settings` holds the stereo rules
+   * (fake / hard / mono, see StemLogic.defaultAction) and `pairs` ('merge' | 'split').
+   * Each item: { id, name, paths, kind: 'file'|'pair', channels, sampleRate, bits, seconds,
+   * verdict, action, actions, category }.
+   */
+  async analyze(paths, { read, settings = {}, onProgress = () => {} } = {}) {
+    const { pairs, singles } = settings.pairs === 'split' ? { pairs: [], singles: paths } : StemLogic.pairFiles(paths);
+    const items = [];
+    let n = 0;
+    const total = pairs.length * 2 + singles.length;
+    const info = async (path) => {
+      onProgress(++n, total, path);
+      if (!StemLogic.ANALYZABLE_EXT.test(path)) return { decoded: null, analysis: { verdict: 'unknown' } };
+      try {
+        const decoded = StemLogic.decode(await read(path));
+        return { decoded, analysis: StemLogic.analyze(decoded) };
+      } catch (e) {
+        return { decoded: null, analysis: { verdict: 'unknown' }, error: e.message };
+      }
+    };
+    const meta = (d) => (d ? { channels: d.channels, sampleRate: d.sampleRate, bits: d.bits, seconds: d.frames / d.sampleRate } : { channels: null, sampleRate: null, bits: null, seconds: null });
+
+    for (const p of pairs) {
+      const l = await info(p.left);
+      const r = await info(p.right);
+      const ok = l.decoded && r.decoded && l.decoded.channels === 1 && r.decoded.channels === 1 && l.decoded.sampleRate === r.decoded.sampleRate;
+      if (!ok) {
+        // Not a clean pair: bring both in as they are.
+        for (const [path, x] of [[p.left, l], [p.right, r]]) items.push(StemImport.fileItem(path, x, meta, settings));
+        continue;
+      }
+      items.push({
+        id: `pair:${p.left}`,
+        kind: 'pair',
+        name: p.name,
+        paths: [p.left, p.right],
+        ...meta(l.decoded),
+        channels: 2,
+        seconds: Math.max(l.decoded.frames, r.decoded.frames) / l.decoded.sampleRate,
+        verdict: 'pair',
+        action: 'merge',
+        actions: ['merge', 'split'],
+        category: AddOnLogic.categoryFromName(p.name),
+      });
+    }
+    for (const path of singles) items.push(StemImport.fileItem(path, await info(path), meta, settings));
+    return items.sort((a, b) => StemLogic.naturalCompare(a.paths[0], b.paths[0]));
+  },
+
+  fileItem(path, x, meta, settings) {
+    const m = meta(x.decoded);
+    const verdict = x.analysis.verdict;
+    return {
+      id: `file:${path}`,
+      kind: 'file',
+      name: StemLogic.stem(path),
+      paths: [path],
+      ...m,
+      verdict,
+      error: x.error,
+      action: x.decoded ? StemLogic.defaultAction(verdict, settings) : 'keep',
+      actions: x.decoded ? StemLogic.actionsFor(m.channels) : ['keep'],
+      category: AddOnLogic.categoryFromName(StemLogic.stem(path)),
+    };
+  },
+
+  /** Does this item need the add-on to write new audio? */
+  converts(item) {
+    return item.kind === 'pair' ? item.action === 'merge' : item.action !== 'keep';
+  },
+
+  /** The converted audio for an item, as WAV bytes. */
+  async convertedBytes(item, read) {
+    if (item.kind === 'pair') {
+      const [l, r] = await Promise.all(item.paths.map(async (p) => StemLogic.decode(await read(p))));
+      return StemLogic.encodeWav(StemLogic.mergePair(l, r));
+    }
+    return StemLogic.encodeWav(StemLogic.convert(StemLogic.decode(await read(item.paths[0])), item.action));
+  },
+
+  // ---- Into LUNA ----------------------------------------------------------------------------
+
+  async waitFor(test, ms) {
+    const until = Date.now() + ms;
+    for (;;) {
+      const v = test();
+      if (v) return v;
+      if (Date.now() > until) return null;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  },
+
+  /** The tick `seconds` after `startTick` on the session's tempo map. */
+  ticksAfter(session, startTick, seconds) {
+    const tl = session.musical.timeline;
+    return Math.round(tl.tickAtSeconds(tl.seconds(startTick) + seconds));
+  },
+
+  /** Put a whole source on a new track. `seconds` is used when LUNA hasn't reported a length yet. */
+  async placeOnNewTrack(session, { source, name, stemFormat, startTick, seconds }) {
+    const ns = (await StemImport.waitFor(() => (source.length.value > 0 ? source.length.value : null), seconds ? 800 : 15000)) ?? (seconds ? Math.round(seconds * 1e9) : 0);
+    if (!ns) throw new Error(`LUNA couldn't read ${name}`);
+    const [track] = await session.newTrack({ name, stemFormat });
+    await session.insertClip({
+      trackUid: track.id,
+      sourceUid: source.id,
+      startTick,
+      stopTick: Math.max(startTick + 1, StemImport.ticksAfter(session, startTick, ns / 1e9)),
+      sourceStartNs: 0,
+      sourceStopNs: ns,
+      name,
+      // A stem plays at its own speed: its length follows time, so a later tempo change
+      // (Song > Apply) doesn't stretch it to fit the old number of beats.
+      lengthFollows: 'time',
+    });
+    return track;
+  },
+
+  /** LUNA's own import of one file, onto a new track. Resolves to that track. */
+  async lunaImport(session, path, startTick) {
+    const before = new Set(session.tracks.items.map((t) => t.id));
+    await session.context.select({ startTick, stopTick: startTick, focus: 'timeline' }).catch(() => {});
+    await session.importFile(path);
+    const track = await StemImport.waitFor(() => session.tracks.items.find((t) => !before.has(t.id)), 20000);
+    if (!track) throw new Error(`LUNA's import of ${StemLogic.baseName(path)} made no track`);
+    return track;
+  },
+
+  /**
+   * Import items. Resolves to { tracks: [{ item, trackId }], failed: [{ item, error }] }.
+   * opts: { method: 'luna'|'direct', detectConverted, startTick, read, colorMap,
+   *         quietMs, maxMs, colorChange, isDetected(trackId), onEvent }
+   */
+  async run(session, items, opts) {
+    const { detectConverted = true, startTick = 0, read, colorMap = {}, onEvent = () => {}, upload = false } = opts;
+    // Files dropped as bytes (no path on disk) can only be uploaded.
+    const method = upload ? 'direct' : (opts.method ?? 'luna');
+    const tl = session.musical.timeline;
+    if (!(await StemImport.waitFor(() => tl.tempoLoaded, 5000))) throw new Error("LUNA hasn't loaded the session's tempo yet. Try again in a moment.");
+    const done = [];
+    const failed = [];
+    const viaLuna = []; // { item, track } imported by LUNA, converted ones still to swap
+
+    // 1. Bring every file in.
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      onEvent({ type: 'file', item, index: i, total: items.length });
+      try {
+        const converts = StemImport.converts(item);
+        if (method === 'luna' && (!converts || detectConverted)) {
+          const track = await StemImport.lunaImport(session, item.paths[0], startTick);
+          viaLuna.push({ item, track, converts, colorAtImport: track.color.value });
+          if (!converts) done.push({ item, trackId: track.id });
+          if (item.kind === 'pair' && !converts) {
+            // "Keep as two monos": the right side goes in too.
+            const right = await StemImport.lunaImport(session, item.paths[1], startTick);
+            done.push({ item, trackId: right.id });
+          }
+        } else if (item.kind === 'pair' && !converts) {
+          for (const p of item.paths) done.push({ item, trackId: (await StemImport.direct(session, { ...item, paths: [p], name: StemLogic.stem(p), kind: 'file', action: 'keep', channels: 1 }, startTick, read, upload)).id });
+        } else {
+          done.push({ item, trackId: (await StemImport.direct(session, item, startTick, read, upload)).id });
+        }
+      } catch (error) {
+        failed.push({ item, error });
+        onEvent({ type: 'failed', item, error });
+      }
+    }
+
+    // 2. Converted files that went through LUNA first: wait for LUNA's detection, then put a
+    //    converted track in place of each, keeping the name and color LUNA gave it.
+    const swaps = viaLuna.filter((v) => v.converts);
+    if (swaps.length) {
+      const detector = AddOnLogic.createDetector({ quietMs: opts.quietMs ?? 2000, maxMs: opts.maxMs ?? 20000, colorChange: opts.colorChange ?? true });
+      const t0 = Date.now();
+      for (const { track, colorAtImport } of swaps) {
+        detector.added(track.id, colorAtImport ?? track.color.value, t0, colorMap);
+        detector.changed(track.id, track.color.value, t0); // LUNA may have colored it already
+      }
+      const offs = swaps.map(({ track }) => [track.color.onChange(() => detector.changed(track.id, track.color.value, Date.now())), track.name.onChange(() => detector.activity(Date.now()))]).flat();
+      onEvent({ type: 'detecting', total: swaps.length });
+      // Done when LUNA labeled the track or analyzed its file (opts.isDetected), or by color.
+      const ready = () => {
+        const now = Date.now();
+        for (const { track } of swaps) if (opts.isDetected?.(track.id) || track.instrumentDetermined?.value) detector.detected(track.id, now);
+        return detector.status(now).ready;
+      };
+      await StemImport.waitFor(ready, (opts.maxMs ?? 20000) + 5000);
+      offs.forEach((off) => off());
+      for (const { item, track } of swaps) {
+        onEvent({ type: 'convert', item });
+        try {
+          const name = track.name.value || item.name;
+          const color = track.color.value;
+          const bytes = await StemImport.convertedBytes(item, read);
+          const source = await session.uploadFile({ bytes, name: `${name}.wav` });
+          const stemFormat = StemLogic.channelsAfter(item.kind === 'pair' ? 1 : item.channels, item.kind === 'pair' ? 'stereo' : item.action) === 1 ? 'mono' : 'stereo';
+          const made = await StemImport.placeOnNewTrack(session, { source, name, stemFormat, startTick, seconds: item.seconds });
+          if (typeof color === 'number') await made.color.set(color);
+          await session.deleteTracks([track.id]);
+          done.push({ item, trackId: made.id });
+        } catch (error) {
+          // The unconverted track LUNA made is still there, so nothing is lost.
+          done.push({ item, trackId: track.id });
+          failed.push({ item, error, kept: true }); // the track is in, just not converted
+          onEvent({ type: 'failed', item, error });
+        }
+      }
+    }
+    return { tracks: done, failed };
+  },
+
+  /** The add-on's own import of one item onto a new track. */
+  async direct(session, item, startTick, read, upload = false) {
+    const converts = StemImport.converts(item);
+    let source;
+    let stemFormat;
+    if (converts) {
+      source = await session.uploadFile({ bytes: await StemImport.convertedBytes(item, read), name: `${item.name}.wav` });
+      stemFormat = StemLogic.channelsAfter(item.kind === 'pair' ? 1 : item.channels, item.kind === 'pair' ? 'stereo' : item.action) === 1 ? 'mono' : 'stereo';
+    } else if (upload) {
+      source = await session.uploadFile({ bytes: await read(item.paths[0]), name: StemLogic.baseName(item.paths[0]) });
+      stemFormat = item.channels === 1 ? 'mono' : 'stereo';
+    } else {
+      source = await session.importPath(item.paths[0]);
+      stemFormat = item.channels === 1 ? 'mono' : item.channels === 2 ? 'stereo' : (source.stemFormat.value ?? 'stereo');
+    }
+    return StemImport.placeOnNewTrack(session, { source, name: item.name, stemFormat, startTick, seconds: item.seconds });
+  },
+};
+
+globalThis.StemImport = StemImport;
