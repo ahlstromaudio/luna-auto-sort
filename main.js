@@ -838,6 +838,7 @@ function bindPresetControls() {
 function showTab(name) {
   for (const t of ['newmix', 'sort', 'import', 'presets', 'settings']) {
     $(`tab-${t}`).classList.toggle('on', t === name);
+    $(`tab-${t}`).setAttribute('aria-pressed', String(t === name));
     $(`view-${t}`).hidden = t !== name;
   }
 }

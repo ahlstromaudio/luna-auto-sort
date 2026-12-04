@@ -3,155 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <title>Auto Sort</title>
-  <style>
-    :root { color-scheme: dark; --accent: #F7C449; --sel: #24364f; }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: #151515; color: #ddd; font: 13px -apple-system, Helvetica, sans-serif; display: flex; flex-direction: column; height: 100vh; user-select: none; }
-    header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: #222; border-bottom: 1px solid #333; }
-    button, select, input { font: inherit; background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 6px; padding: 5px 10px; }
-    input[type=text], textarea { user-select: text; }
-    button { cursor: pointer; }
-    input[type=checkbox] { padding: 0; accent-color: var(--accent); }
-    button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 600; }
-    button:disabled, select:disabled { opacity: .45; cursor: default; }
-    label { display: flex; align-items: center; gap: 5px; color: #bbb; }
-    .tabs { display: flex; gap: 2px; }
-    .tabs button { border-radius: 6px 6px 0 0; border-bottom: none; background: #1b1b1b; color: #999; }
-    .tabs button.on { background: #333; color: #fff; }
-    #status { margin-left: auto; color: #888; }
-    #remembered { color: #7fd17f; font-size: 11px; }
-    #autoStatus { color: var(--accent); font-size: 12px; }
-    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid #2a2a2a; color: #999; }
-    details.bar summary { cursor: pointer; color: #999; }
-    details.bar[open] { display: block; }
-    details .opts { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-top: 8px; }
-    #mapCount { color: #777; }
-    #message { padding: 6px 14px; color: #aaa; }
-    #message:empty { display: none; }
-    #message.ok { color: #7fd17f; } #message.warn { color: #e8b44a; } #message.err { color: #ef6b6b; }
-    .view { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
-    .view[hidden] { display: none; }
-    .scroll { flex: 1; overflow: auto; padding: 0 14px 14px; }
-    #batch { background: #1c2230; border-bottom: 1px solid #2c3850; }
-    #batchCount { min-width: 0; color: #c9d6ea; }
-    table { width: 100%; border-collapse: collapse; }
-    th { text-align: left; color: #777; font-weight: 500; padding: 6px 4px; position: sticky; top: 0; background: #151515; z-index: 1; }
-    td { padding: 3px 4px; border-top: 1px solid #222; }
-    td select { padding: 2px 6px; max-width: 100%; }
-    .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; border: 1px solid #0006; }
-    tr.group td { background: #1d1d1d; padding: 7px 4px 5px; border-top: 1px solid #333; font-weight: 600; color: #ccc; }
-    tr.group .swatch { margin-right: 6px; }
-    tr.group .gcount { color: #777; font-weight: 400; margin-left: 4px; }
-    tr.track { cursor: default; }
-    tr.track td:nth-child(3) { padding-left: 2px; }
-    tr.track.sel td { background: var(--sel); }
-    .where { color: #888; white-space: nowrap; }
-    tr.move .where { color: var(--accent); }
-    tr.missing .where { color: #ef6b6b; }
-    tr.there .where { color: #6fae6f; }
-    .via { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 10px; line-height: 15px; color: #999; background: #ffffff10; text-transform: uppercase; letter-spacing: .03em; vertical-align: 1px; }
-    .via.luna, .via.analysis { color: #F7C449; background: #F7C44918; }
-    .via.saved { color: #9fd49f; background: #5cb85c1c; }
-    button.luna-hint { margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 16px; color: #F7C449; background: transparent; border: 1px dashed #F7C44966; border-radius: 3px; cursor: pointer; }
-    button.luna-hint:hover { background: #F7C44918; }
-    .learn { margin-left: 6px; white-space: nowrap; }
-    .learn-label { color: #8a8a8a; font-size: 11px; margin-right: 3px; }
-    button.learn-word { margin-right: 3px; padding: 0 6px; font-size: 11px; line-height: 16px; color: #8fd18f; background: transparent; border: 1px dashed #8fd18f66; border-radius: 3px; cursor: pointer; }
-    button.learn-word:hover { background: #8fd18f18; }
-    button.learn-dismiss { padding: 0 4px; font-size: 12px; line-height: 16px; color: #777; background: transparent; border: none; cursor: pointer; }
-    button.learn-dismiss:hover { color: #ccc; }
-    #unknownLabels .row { margin: 3px 0; }
-    #unknownLabels code { color: #ddd; }
-    .cat { width: 110px; }
-    td.catcell { white-space: nowrap; }
-    .dest { width: 200px; }
-    #rules .num { color: #666; width: 24px; }
-    .r-kw { width: 100%; min-width: 160px; }
-    .r-dest { width: 100%; min-width: 160px; }
-    .r-dest.absent { border-color: #8a5a2a; }
-    .r-col { width: 120px; }
-    .r-colcell, .r-btns { white-space: nowrap; }
-    .r-colcell .swatch { margin-right: 6px; }
-    .r-btns button { padding: 2px 7px; }
-    .hint { color: #777; padding: 8px 14px 0; line-height: 1.45; }
-    textarea.box { margin: 8px 14px; height: 160px; background: #0e0e0e; color: #bbb; border: 1px solid #333; font: 11px Menlo, monospace; flex: none; }
-    #quietSec, #maxSec { width: 56px; padding: 2px 6px; }
-    .spacer { flex: 1; }
-    tr.group .twisty { background: none; border: none; color: #aaa; padding: 0 6px 0 0; width: 18px; font-size: 12px; }
-    tr.group .gselect { float: right; font-weight: 400; font-size: 11px; padding: 2px 8px; color: #aaa; }
-    .settings { padding: 4px 18px 24px; }
-    .settings h3 { margin: 18px 0 6px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #888; font-weight: 600; }
-    .settings label { margin: 6px 0; }
-    .settings .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0; }
-    .note { color: #777; margin: 4px 0; font-size: 12px; }
-    #dropZone { min-height: 100%; border: 1px dashed transparent; border-radius: 8px; }
-    #dropZone.over { border-color: var(--accent); background: #1f1c12; }
-    #importEmpty { color: #888; text-align: center; padding: 60px 20px; line-height: 1.7; }
-    #importEmpty span { color: #666; font-size: 12px; }
-    #importRows .fmt, #importRows .guess { color: #888; white-space: nowrap; }
-    #importRows tr.converts .verdict { color: var(--accent); }
-    #importRows tr.silent .verdict { color: #e8b44a; font-weight: 600; }
-    #importRows tr.skipped td:not(:nth-child(4)) { opacity: .5; }
-    #importRows tr.skipped .name { text-decoration: line-through; }
-    #importStatus { color: var(--accent); }
-    #importStatus.err { color: #ef6b6b; } #importStatus.warn { color: #e8b44a; }
-    .newmix input[type=text] { width: 180px; }
-    #nmPattern { width: 260px !important; font-family: Menlo, monospace; font-size: 12px; }
-    #nmTemplate { min-width: 260px; }
-    #nmPreview { color: var(--accent); font-weight: 600; }
-    .newmix .path { color: #bbb; font-family: Menlo, monospace; font-size: 12px; }
-    .newmix .create { margin-top: 18px; }
-    #nmSteps { margin: 10px 0; padding-left: 22px; line-height: 1.8; color: #888; }
-    #nmSteps li.running { color: var(--accent); }
-    #nmSteps li.done { color: #7fd17f; }
-    #nmSteps li.failed { color: #ef6b6b; }
-    #nmSteps li.skipped { color: #555; }
-    #nmSteps .detail { color: #777; margin-left: 8px; font-size: 12px; }
-    #nmReport { line-height: 1.5; color: #ccc; }
-    #nmReport.err { color: #ef6b6b; }
-    #cleanPanel { display: block; background: #1d1a12; border-bottom: 1px solid #3a3220; max-height: 45%; overflow: auto; }
-    #cleanPanel[hidden] { display: none; }
-    #cleanPanel .clean-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
-    #cleanPanel input[type=text] { width: 130px; padding: 3px 6px; }
-    #cleanTable { width: auto; }
-    #cleanTable td { padding: 2px 10px 2px 4px; color: #aaa; }
-    #cleanTable td.to { color: var(--accent); }
-    #cleanWords { width: 220px; }
-    label.stack { display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; }
-    #trackOrder, #sectionOrder { width: 100%; box-sizing: border-box; font: 11px/1.5 ui-monospace, Menlo, monospace; background: #1a1a1a; color: #ddd; border: 1px solid #3a3a3a; border-radius: 6px; padding: 6px 8px; resize: vertical; }
-    #trackOrder:disabled, #sectionOrder:disabled { opacity: .5; }
-    #trackOrderNote.warn { color: #e8b44a; }
-    #song { display: block; }
-    #song summary { cursor: pointer; color: #bbb; }
-    #songSummary { color: var(--accent); margin-left: 6px; }
-    #song .song-body { padding-top: 6px; }
-    #song .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 5px 0; }
-    #song .lbl { width: 44px; color: #888; }
-    #songBpm { width: 84px; padding: 3px 6px; }
-    #songHalf, #songDouble { padding: 2px 8px; }
-    #songStems { margin-top: 6px; font-size: 12px; }
-    #songStems th { position: static; background: none; padding: 3px 4px; }
-    #songStems td { color: #aaa; }
-    #songStems .agree { color: #7fd17f; }
-    #songStems .noise { color: #666; text-decoration: line-through; }
-    #busy { position: fixed; inset: 0; z-index: 50; background: rgba(12, 12, 12, .78); display: flex; align-items: center; justify-content: center; }
-    #busy[hidden] { display: none; }
-    #busy .card { background: #222; border: 1px solid #3a3a3a; border-radius: 12px; padding: 22px 26px; width: min(420px, 86vw); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
-    #busy .spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #3a3a3a; border-top-color: var(--accent); animation: spin .9s linear infinite; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    #busyTitle { font-size: 15px; font-weight: 600; color: #fff; }
-    #busyStep { color: var(--accent); }
-    #busyDetail { color: #aaa; font-size: 12px; min-height: 1em; }
-    #busyHint { color: #777; font-size: 11px; }
-    #notice { position: fixed; inset: 0; z-index: 60; background: rgba(12, 12, 12, .7); display: flex; align-items: center; justify-content: center; }
-    #notice[hidden] { display: none; }
-    #notice .card { background: #222; border: 1px solid #5a4a24; border-radius: 12px; padding: 20px 24px; width: min(440px, 88vw); display: flex; flex-direction: column; gap: 10px; }
-    #noticeTitle { font-size: 15px; font-weight: 600; color: #e8b44a; }
-    #noticeBody { max-height: 50vh; overflow: auto; }
-    #noticeBody p { color: #ccc; font-size: 12px; margin: 0 0 4px; }
-    #noticeBody ul { margin: 0 0 10px; padding-left: 18px; color: #fff; font-size: 12px; }
-    #notice .row { display: flex; gap: 8px; justify-content: flex-end; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- The LUNA look: UA's ui-kit tokens first, then Auto Sort's styles built on them. -->
+  <link rel="stylesheet" href="vendor/ui-kit/luna-list-tokens.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
@@ -162,9 +17,9 @@
     <span id="autoStatus"></span>
     <div id="status">connecting…</div>
   </header>
-  <div class="bar">
-    <div class="tabs"><button id="tab-newmix">New Mix</button><button id="tab-sort" class="on">Tracks</button><button id="tab-import">Import</button><button id="tab-presets">Presets</button><button id="tab-settings">Settings</button></div>
-  </div>
+  <nav class="tabbar">
+    <div class="tabs" role="group" aria-label="Views"><button id="tab-newmix" aria-pressed="false">New Mix</button><button id="tab-sort" class="on" aria-pressed="true">Tracks</button><button id="tab-import" aria-pressed="false">Import</button><button id="tab-presets" aria-pressed="false">Presets</button><button id="tab-settings" aria-pressed="false">Settings</button></div>
+  </nav>
   <div id="message"></div>
 
   <section id="view-sort" class="view">
@@ -271,7 +126,7 @@
 
   <section id="view-import" class="view" hidden>
     <div class="bar">
-      <button id="chooseFolder" class="primary">Choose folder…</button>
+      <button id="chooseFolder">Choose folder…</button>
       <button id="chooseFiles">Choose files…</button>
       <button id="importGo" class="primary">Import</button>
       <button id="importClear">Clear</button>

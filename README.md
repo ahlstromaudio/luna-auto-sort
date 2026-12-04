@@ -265,18 +265,21 @@ npx ua-builder serve   # http://localhost:8790/?engine=mock to try it without LU
 detection wait; `analysis.js` reads LUNA's file analysis; `song.js` estimates tempo and key and
 `song-session.js` applies them; `newmix.js` runs New Mix; `prefs.js` keeps settings;
 `stems.js` reads, analyzes, converts and writes audio; `importer.js` brings stems into LUNA.
-None of them touch the DOM. `main.js` is the window.
+None of them touch the DOM. `main.js` is the window, `index.html` its layout and `style.css` its look,
+built on the list-window tokens of UA's [LUNA UI kit](https://github.com/uaudio-labs/luna-ui-kit)
+(copied unchanged into `vendor/ui-kit/`).
 
 The importer's tempo-aware clip placement follows the approach in Audioplanet's
 [Import/Export](https://github.com/audioplanet/luna-import-export) add-on (MIT), and its
 deepest-folder-wins rule order was their idea too.
 
-Tests: `npm test` runs 163 tests against the SDK's mock LUNA engine. How it was built, what was
+Tests: `npm test` runs 234 tests against the SDK's mock LUNA engine. How it was built, what was
 measured in real LUNA and the decisions along the way are in [CLAUDE.md](CLAUDE.md); the plan
 for 0.5 is [AUTO-SORT-0.5-SPEC.md](AUTO-SORT-0.5-SPEC.md).
 
 ## License
 
 MIT, see [LICENSE](LICENSE). `vendor/luna.global.js` is Universal Audio's LUNA Builder SDK under
-the Apache License 2.0 (see [vendor/](vendor/)). LUNA is a trademark of Universal Audio, Inc.;
+the Apache License 2.0 (see [vendor/](vendor/)), and so is
+`vendor/ui-kit/luna-list-tokens.css`, from UA's LUNA UI kit. LUNA is a trademark of Universal Audio, Inc.;
 this Add On is not made or endorsed by Universal Audio.

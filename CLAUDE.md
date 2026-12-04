@@ -27,7 +27,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
 3. **Late arrivals placed among a folder's tracks**: a stem sorted into a folder that already has tracks goes next to its match (a late "Snare 2" after the snares), using the same order rules, without moving the tracks already there.
 4. **Apply tempo and key after a sort** (Ask / Always / Never), from the 0.5 spec; New Mix already does it.
 5. Smaller, any time: MIDI import (`.mid` through `session.importPath()`), a "Silent" folder to park empty stems.
-`screenshot.png` still shows 0.5 (made from `tests/fixtures/screenshot.js`; the command is in its first lines).
+`screenshot.png` still shows 0.5 and the old yellow look (the UI was restyled with UA's LUNA UI kit on 2026-12-04, not yet checked in real LUNA) (made from `tests/fixtures/screenshot.js`; the command is in its first lines).
 
 ## First-time setup (Claude Code, do this before anything else)
 
@@ -90,7 +90,9 @@ the way LUNA would color them. `tests/fixtures/arrivals.js` adds grey tracks tha
 | `stems.js` | `StemLogic`, pure JS: WAV/AIFF decode, stereo verdicts, conversions, L/R pairing, WAV encode |
 | `importer.js` | `StemImport`: finds and reads files through LUNA, analyzes them, imports via LUNA's import or directly, swaps converted tracks in |
 | `main.js` | The window: tabs Tracks / Import / Presets / Settings, selection, batch edits, auto-sort, settings |
-| `index.html` | Layout and styles (dark UI, accent `#F7C449`) |
+| `index.html` | Layout; links `vendor/ui-kit/luna-list-tokens.css`, then `style.css` |
+| `style.css` | The look (2026-12-04): UA's LUNA UI kit, style `luna`, "List window with columns" tokens. Action blue `#375468` for buttons and selection, kit grays, Helvetica Bold 11 px, 26 px rows, 14 px chips; amber `#FFBB00` only for readouts (Song bar tempo and key); yellow only in the icon (Connor chose "Full LUNA look"). Forms (Settings, New Mix, Presets), dialogs (busy, notice) and the Song bar have no kit pattern and reuse the tokens. Status colors `--ok`/`--warn`/`--err` are ours |
+| `vendor/ui-kit/` | The kit's `luna-list-tokens.css` unchanged, with its Apache LICENSE and NOTICE |
 | `tests/add-on.test.js` | Sorting, presets, colors, grouping, detection wait, saved categories, name cleanup, a group per folder |
 | `tests/stems.test.js` | Decode/encode round trips, verdicts, conversions, pairing |
 | `tests/import.test.js` | Analysis, direct import, and the LUNA-import route with a stand-in `importFile` |

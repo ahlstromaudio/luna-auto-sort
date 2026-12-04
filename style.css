@@ -1,0 +1,437 @@
+/* Auto Sort's window in the LUNA style (UA's ui-kit, style "luna").
+   Colors, type and geometry come from the List window pattern's tokens
+   (vendor/ui-kit/luna-list-tokens.css, linked first): gray window chrome around dark list bodies,
+   Helvetica Bold 11 px, 26 px rows, 14 px color chips, dark fields, blue action buttons, amber
+   only for readouts. The tables follow that pattern. The kit has no pattern yet for forms,
+   dialogs or the song bar; those reuse the same tokens. */
+
+:root {
+  color-scheme: dark;
+  --inset: var(--luna-list-size-content-inset);
+  --stroke: var(--luna-list-color-border);
+  --field: var(--luna-list-tools-field);
+  --body: var(--luna-list-color-list-body);
+  --band: var(--luna-list-color-column-header);
+  --text: var(--luna-list-color-text-row);
+  --text-2: var(--luna-list-color-text-detail);
+  --text-3: var(--luna-list-color-text-index);
+  --label: var(--luna-list-footer-label);
+  --action: var(--luna-list-footer-action);
+  --action-stroke: var(--luna-list-footer-action-border);
+  --amber: var(--luna-list-color-current);
+  --ctl: 24px; /* controls in bars and forms; 22 px inside a 26 px row */
+  /* Status text. The kit has no status colors yet; these are muted to sit with its grays. */
+  --ok: #8FC79B;
+  --warn: #E5B454;
+  --err: #E5776E;
+  --blue-text: #CFE3F1;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  padding: 0 var(--inset) var(--inset);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--luna-list-color-window-chrome);
+  color: var(--text);
+  font: var(--luna-list-font-weight) var(--luna-list-font-size)/1.3 var(--luna-list-font-family);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- Controls ---------------------------------------------------------------------------- */
+
+button, select, input, textarea { font: inherit; color: inherit; margin: 0; }
+
+button {
+  -webkit-appearance: none;
+  appearance: none;
+  height: var(--ctl);
+  padding: 0 10px;
+  background: var(--field);
+  color: var(--luna-list-tools-text);
+  border: var(--luna-list-size-stroke) solid var(--stroke);
+  border-radius: var(--luna-list-tools-radius);
+  white-space: nowrap;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { color: var(--luna-list-tools-text-hover); }
+/* Actions: the kit's blue action button. */
+button.primary {
+  background: var(--action);
+  border-color: var(--action-stroke);
+  border-radius: var(--luna-list-footer-action-radius);
+  color: #fff;
+}
+button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+button:disabled, select:disabled, input:disabled, textarea:disabled { opacity: .4; cursor: default; }
+
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  height: var(--ctl);
+  max-width: 100%;
+  padding: 0 18px 0 8px;
+  color: var(--text);
+  border: var(--luna-list-size-stroke) solid var(--stroke);
+  border-radius: var(--luna-list-tools-radius);
+  /* The kit's menu mark: a 6 px right triangle in the lower-right corner. */
+  background: linear-gradient(to top left, var(--luna-list-footer-stepper-glyph) 50%, transparent 50%) right 4px bottom 4px / var(--luna-list-footer-stepper-indicator) var(--luna-list-footer-stepper-indicator) no-repeat, var(--field);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+select option { background: var(--band); color: var(--text); }
+
+input[type=text], input[type=number], textarea {
+  height: var(--ctl);
+  padding: 0 8px;
+  background: var(--field);
+  color: var(--text);
+  border: var(--luna-list-size-stroke) solid var(--stroke);
+  border-radius: var(--luna-list-tools-radius);
+  user-select: text;
+}
+input::placeholder, textarea::placeholder { color: rgba(255, 255, 255, .35); }
+textarea { height: auto; padding: 6px 8px; font: 400 11px/1.5 ui-monospace, Menlo, monospace; resize: vertical; }
+
+input[type=checkbox] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  background: var(--field);
+  border: var(--luna-list-size-stroke) solid var(--stroke);
+  border-radius: 2px;
+  cursor: pointer;
+}
+input[type=checkbox]:checked {
+  background: var(--action) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat;
+  border-color: var(--action-stroke);
+}
+
+/* Visible focus, drawn in the kit's colors (keyboard rules stay the web style's). */
+:focus { outline: none; }
+:focus-visible { outline: var(--luna-list-size-stroke) solid var(--action-stroke); outline-offset: 1px; }
+input[type=text]:focus, input[type=number]:focus, textarea:focus, select:focus-visible { border-color: var(--action-stroke); outline: none; }
+
+label { display: flex; align-items: center; gap: 6px; color: var(--label); }
+code { font: 400 11px ui-monospace, Menlo, monospace; color: var(--text); }
+
+/* ---- Window: top tools, view switch, message ------------------------------------------------- */
+
+header {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: var(--luna-list-size-title-height);
+  padding: 5px 0;
+}
+#sort { min-width: 112px; }
+#status { margin-left: auto; color: var(--luna-list-color-text-title); }
+#remembered { color: var(--ok); }
+#autoStatus { color: var(--amber); }
+
+.tabbar { flex: none; display: flex; padding: 0 0 var(--inset); }
+/* The kit's two-way toggle, with a segment per view. */
+.tabs {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(64px, auto);
+  height: var(--luna-list-tools-height);
+  padding: calc(var(--luna-list-tools-toggle-inset) - var(--luna-list-size-stroke));
+  background: var(--field);
+  border: var(--luna-list-size-stroke) solid var(--stroke);
+  border-radius: var(--luna-list-tools-radius);
+}
+.tabs button {
+  height: 100%;
+  padding: 0 12px;
+  background: none;
+  border: 0;
+  border-radius: var(--luna-list-tools-toggle-radius);
+  font-size: var(--luna-list-tools-toggle-font-size);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.tabs button.on { background: var(--luna-list-tools-toggle-selected); color: var(--luna-list-tools-text-hover); }
+
+#message { flex: none; padding: 0 2px var(--inset); color: var(--text-2); }
+#message:empty { display: none; }
+#message.ok { color: var(--ok); }
+#message.warn { color: var(--warn); }
+#message.err { color: var(--err); }
+
+/* Each view is a list body. */
+.view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--body);
+  border: var(--luna-list-size-stroke) solid var(--stroke);
+  border-radius: var(--luna-list-size-radius);
+}
+.scroll { flex: 1; min-height: 0; overflow: auto; }
+.spacer { flex: 1; }
+
+/* Tool rows on the dark body (the kit's top tools inset and gaps). */
+.bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--luna-list-tools-gap) 6px;
+  padding: calc(var(--luna-list-tools-inset) - var(--luna-list-size-stroke));
+  border-bottom: var(--luna-list-size-stroke) solid var(--stroke);
+  color: var(--text-2);
+}
+.hint, .note { font-weight: 400; color: var(--text-2); line-height: 1.45; }
+.hint { padding: 8px 9px 0; }
+.note { margin: 4px 0; }
+
+/* ---- Lists (the List window pattern) ----------------------------------------------------------- */
+
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
+th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: var(--luna-list-size-header-height);
+  padding: 0 var(--luna-list-size-cell-padding-right) 0 var(--luna-list-size-cell-padding-left);
+  text-align: left;
+  white-space: nowrap;
+  background: var(--band);
+  color: var(--luna-list-color-text-header);
+  font-weight: 700;
+  border-bottom: var(--luna-list-size-stroke) solid var(--stroke);
+}
+td {
+  height: var(--luna-list-size-row-height);
+  padding: 0 var(--luna-list-size-cell-padding-right) 0 var(--luna-list-size-cell-padding-left);
+  vertical-align: middle;
+  color: var(--text);
+}
+td select, td input[type=text] { height: 22px; }
+td button { height: 20px; padding: 0 7px; }
+
+/* The color chip: 14 px fill, 1 px outside stroke, square. */
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: var(--luna-list-chip-fill);
+  height: var(--luna-list-chip-fill);
+  margin: var(--luna-list-size-stroke);
+  vertical-align: middle;
+  border-radius: var(--luna-list-chip-radius);
+  box-shadow: 0 0 0 var(--luna-list-size-stroke) var(--stroke);
+}
+
+/* Tracks tab */
+#view-sort th:nth-child(1), #view-sort th:nth-child(2), tr.track td:nth-child(1), tr.track td:nth-child(2) { width: 26px; padding: 0 0 0 9px; }
+tr.track td:nth-child(3) { padding-left: 8px; max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+tr.track { cursor: default; }
+tr.track:hover td { background: rgba(255, 255, 255, .025); }
+tr.track.sel td { background: var(--luna-list-color-selected-row); }
+tr.group td {
+  height: var(--luna-list-size-row-height);
+  padding: 0 8px 0 9px;
+  background: var(--band);
+  border-top: var(--luna-list-size-stroke) solid var(--stroke);
+  border-bottom: var(--luna-list-size-stroke) solid var(--stroke);
+  color: var(--luna-list-color-text-header);
+}
+tr.group td:last-child { padding-left: 0; }
+tr.group .swatch { margin-right: 8px; }
+tr.group .gcount { color: var(--text-3); margin-left: 4px; }
+tr.group .twisty { height: 18px; width: 18px; padding: 0; margin-right: 4px; background: none; border: 0; color: var(--text-2); font-size: 10px; }
+tr.group .gselect { float: right; height: 18px; padding: 0 7px; font-size: 10px; }
+.cat { width: 110px; }
+.dest { width: 200px; }
+td.catcell { white-space: nowrap; }
+.where { white-space: nowrap; color: var(--text-3); }
+tr.move .where { color: var(--text); }
+tr.there .where { color: var(--ok); }
+tr.missing .where { color: var(--err); }
+
+/* Small tags and suggestion buttons inside rows. */
+.via {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 4px;
+  font-size: 9px;
+  line-height: 14px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+  color: var(--text-3);
+  background: var(--field);
+  border: var(--luna-list-size-stroke) solid var(--stroke);
+  border-radius: 2px;
+}
+.via.luna, .via.analysis { color: var(--blue-text); background: var(--action); border-color: var(--action-stroke); }
+.via.saved { color: var(--text); background: var(--luna-list-tools-toggle-selected); }
+button.luna-hint, button.learn-word {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 10px;
+  background: transparent;
+  border: var(--luna-list-size-stroke) dashed var(--action-stroke);
+  border-radius: 2px;
+  color: var(--blue-text);
+}
+button.luna-hint { margin-left: 6px; }
+button.learn-word { margin-right: 3px; }
+button.luna-hint:hover, button.learn-word:hover { background: rgba(55, 84, 104, .35); }
+.learn { margin-left: 6px; white-space: nowrap; }
+.learn-label { color: var(--text-3); font-size: 10px; margin-right: 3px; }
+button.learn-dismiss { height: 18px; padding: 0 4px; background: none; border: 0; color: var(--text-3); font-size: 12px; }
+
+/* Song bar: a collapsible tool area; the estimate reads in amber, like the kit's position readout. */
+#song { display: block; }
+#song summary { cursor: pointer; color: var(--luna-list-color-text-header); list-style-position: inside; }
+#song summary::marker { color: var(--text-3); }
+#songSummary { margin-left: 6px; color: var(--amber); }
+#song .song-body { padding-top: 6px; }
+#song .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+#song .lbl { width: 44px; color: var(--label); }
+#songBpm { width: 78px; color: var(--amber); }
+#songKey { color: var(--amber); }
+#songHalf, #songDouble { padding: 0 8px; }
+#songStems { margin-top: 6px; }
+#songStems th { position: static; height: 22px; }
+#songStems td { height: 22px; color: var(--text-2); font-weight: 400; }
+#songStems .agree { color: var(--ok); }
+#songStems .noise { color: var(--text-3); text-decoration: line-through; }
+
+#batchCount { min-width: 0; color: var(--text); }
+
+/* Clean up names: a panel in the tools footer style. */
+#cleanPanel { display: block; max-height: 45%; overflow: auto; background: var(--body); }
+#cleanPanel .clean-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 6px; }
+#cleanPanel input[type=text] { width: 130px; }
+#cleanTable { width: auto; }
+#cleanTable td { height: 22px; padding: 0 12px 0 4px; color: var(--text-2); }
+#cleanTable td.to { color: var(--text); }
+
+/* Import tab */
+#importStatus { color: var(--amber); }
+#importStatus.err { color: var(--err); }
+#importStatus.warn { color: var(--warn); }
+#dropZone { min-height: 100%; border: var(--luna-list-size-stroke) dashed transparent; border-radius: var(--luna-list-size-radius); }
+#dropZone.over { border-color: var(--action-stroke); background: rgba(55, 84, 104, .18); }
+#importEmpty { padding: 56px 20px; text-align: center; line-height: 1.7; color: var(--text-2); }
+#importEmpty span { font-weight: 400; color: var(--text-3); }
+#importRows .fmt, #importRows .guess { white-space: nowrap; color: var(--text-2); font-weight: 400; }
+#importRows tr.converts .verdict { color: var(--blue-text); }
+#importRows tr.silent .verdict { color: var(--warn); }
+#importRows tr.skipped td:not(:nth-child(4)) { opacity: .5; }
+#importRows tr.skipped .name { text-decoration: line-through; }
+
+/* Presets tab */
+#rules .num { width: 30px; padding: 0; text-align: center; color: var(--luna-list-color-text-index); }
+#view-presets th:first-child { padding: 0; text-align: center; }
+.r-kw, .r-dest { width: 100%; min-width: 150px; }
+.r-dest.absent { border-color: var(--warn); }
+.r-col { width: 120px; }
+.r-colcell, .r-btns { white-space: nowrap; }
+.r-colcell .swatch { margin-right: 8px; }
+.r-btns button { width: 22px; padding: 0; }
+#addRule { margin: 9px; }
+textarea.box { flex: none; height: 160px; margin: 9px; background: #111314; color: var(--text-2); }
+
+/* ---- Forms: Settings and New Mix (no kit pattern; the list tokens' fields and type) ------------- */
+
+.settings { padding: 2px 12px 16px; }
+.settings h3 {
+  margin: 16px 0 8px;
+  padding-bottom: 5px;
+  font-size: var(--luna-list-tools-toggle-font-size);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--luna-list-color-text-header);
+  border-bottom: var(--luna-list-size-stroke) solid var(--band);
+}
+.settings label { margin: 6px 0; }
+.settings .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0; }
+label.stack { flex-direction: column; align-items: stretch; gap: 4px; text-align: left; }
+#trackOrder, #sectionOrder { width: 100%; }
+#trackOrderNote { color: var(--warn); }
+#quietSec, #maxSec, #minConfidence { width: 60px; }
+#cleanWords { width: 220px; }
+#unknownLabels .row { margin: 3px 0; }
+#mapCount { color: var(--text-3); }
+
+.newmix input[type=text] { width: 180px; }
+#nmTemplate { min-width: 260px; }
+#nmPattern { width: 260px !important; font: 400 11px ui-monospace, Menlo, monospace; }
+#nmPreview { color: var(--luna-list-color-text-title); }
+.newmix .path { color: var(--text-2); font: 400 11px ui-monospace, Menlo, monospace; }
+.newmix .create { margin-top: 18px; }
+#nmCreate { min-width: 120px; height: var(--luna-list-footer-action-height); }
+#nmSteps { margin: 10px 0; padding-left: 22px; line-height: 1.9; color: var(--text-3); }
+#nmSteps li.running { color: var(--amber); }
+#nmSteps li.done { color: var(--ok); }
+#nmSteps li.failed { color: var(--err); }
+#nmSteps li.skipped { color: #5A6268; }
+#nmSteps .detail { margin-left: 8px; font-weight: 400; color: var(--text-2); }
+#nmReport { line-height: 1.5; font-weight: 400; color: var(--text); }
+#nmReport.err { color: var(--err); }
+
+/* ---- Dialogs: working overlay and the after-import notice (no kit pattern) -------------------- */
+
+#busy, #notice {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(17, 19, 20, .72);
+}
+#busy { z-index: 50; }
+#notice { z-index: 60; }
+.card {
+  width: min(420px, 88vw);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px;
+  background: var(--band);
+  border: var(--luna-list-size-stroke) solid var(--stroke);
+  border-radius: var(--luna-list-size-radius);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+}
+#busy .card { align-items: center; text-align: center; }
+#busy .spin {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid var(--field);
+  border-top-color: var(--action-stroke);
+  animation: spin .9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #busy .spin { animation-duration: 2.4s; } }
+#busyTitle { font-size: 13px; color: var(--luna-list-color-text-title); }
+#busyStep { color: var(--blue-text); }
+#busyDetail { min-height: 1em; font-weight: 400; color: var(--text-2); }
+#busyHint { font-weight: 400; color: var(--text-3); }
+#noticeTitle { font-size: 13px; color: var(--warn); }
+#noticeBody { max-height: 50vh; overflow: auto; }
+#noticeBody p { margin: 0 0 4px; font-weight: 400; color: var(--text-2); }
+#noticeBody ul { margin: 0 0 10px; padding-left: 18px; color: var(--text); }
+#notice .row { display: flex; gap: 6px; justify-content: flex-end; }
+
+/* Scrollbars that sit on the dark body. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--luna-list-color-selected-row); border: 2px solid var(--body); border-radius: 5px; }
+::-webkit-scrollbar-corner { background: transparent; }
