@@ -587,3 +587,49 @@ describe('explainError', () => {
     expect(L.explainError(new Error('something else'))).toBe('something else');
   });
 });
+
+describe('track order inside folders', () => {
+  const ORDER = logic.parseTrackOrder(logic.TRACK_ORDER_TEXT);
+
+  it('reads the order text, by category id or folder name', () => {
+    expect(Object.keys(ORDER)).toEqual(['drums', 'perc', 'bass', 'guitars', 'keys', 'synths', 'strings', 'vocals', 'fx']);
+    expect(logic.parseTrackOrder('vocals: lead/LV, BGV\nNope: x\nDrums:')).toEqual({ vocals: [['lead', 'lv'], ['bgv']], drums: [] });
+    expect(logic.trackOrderProblems('Vocals: lead\nNope: x\n\njust words')).toEqual(['Nope: x', 'just words']);
+  });
+
+  it.each([
+    ['Kick In', 'drums', 0], ['BD', 'drums', 0], ['SnrTop', 'drums', 1], ['Overheads', 'drums', 5], ['OH L', 'drums', 5],
+    ['Audio 3', 'drums', 12], ['Bass DI', 'bass', 0], ['Bass Dist', 'bass', 4], ['Lead Vox', 'vocals', 0], ['Vox Dbl', 'vocals', 1],
+    ['Ad Lib 2', 'vocals', 5], ['Anything', null, 0],
+  ])('%s (%s) -> slot %i', (name, cat, want) => {
+    expect(logic.orderRank(name, cat, ORDER)).toBe(want);
+  });
+
+  it('orders by category, slot, then natural name order', () => {
+    const rows = ['Room', 'Tom 10', 'Snare Btm', 'Kick Out', 'Tom 2', 'Kick In', 'Snare Top', 'OH L', 'HH', 'Shaker']
+      .map((name) => ({ name, category: name === 'Shaker' ? 'perc' : 'drums' }));
+    expect(logic.orderRows(rows, ORDER).map((r) => r.name)).toEqual(['Kick In', 'Kick Out', 'Snare Btm', 'Snare Top', 'HH', 'Tom 2', 'Tom 10', 'OH L', 'Room', 'Shaker']);
+    expect(logic.orderRows(rows, {}).map((r) => r.name).slice(0, 3)).toEqual(['HH', 'Kick In', 'Kick Out']); // no order: names only
+  });
+
+  it('a sort places moved tracks in that order, after what the folder already holds, in one undo step', async () => {
+    const engine = new Luna.MockEngine({ holdBatchPushes: true });
+    const names = ['Room', 'Tom 10', 'Snare', 'Kick Out', 'Tom 2', 'Kick In', 'OH', 'Lead Vox', 'Vox Dbl', 'BGV 1', 'Old Kick'];
+    engine.addSession('abc', { name: 'Demo', tracks: names });
+    await engine.settled();
+    const luna = await Luna.connect({ port_: engine.port() });
+    const session = await luna.session();
+    await session.ready();
+    await session.buses.load();
+    await folders(engine, session, ['Drums', 'Vocals']);
+    await session.moveToFolder(['Old Kick'], logic.resolvePath(session, 'Drums')); // the template's own track
+    await engine.settled();
+    const preset = logic.normalizePreset({ name: 'P', rules: [{ category: 'drums', dest: 'Drums' }, { category: 'vocals', dest: 'Vocals' }] });
+    engine.transactions.length = 0;
+    await logic.apply(session, logic.plan(session, preset), { trackOrder: ORDER });
+    await engine.settled();
+    expect(engine.transactions).toEqual(['begin', 'commit']);
+    expect(contents(session, 'Drums')).toEqual(['Old Kick', 'Kick In', 'Kick Out', 'Snare', 'Tom 2', 'Tom 10', 'OH', 'Room']);
+    expect(contents(session, 'Vocals')).toEqual(['Lead Vox', 'Vox Dbl', 'BGV 1']);
+  }, 30000);
+});

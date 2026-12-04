@@ -38,6 +38,8 @@ function loadSettings() {
     newMix: {},
     // Groups and names (0.5)
     groupPerFolder: false, groupAttributes: ['mix', 'edit'], cleanOnImport: false, cleanWords: '',
+    // Track order inside folders. `trackOrder` null = the built-in order (AddOnLogic.TRACK_ORDER_TEXT).
+    orderTracks: true, trackOrder: null,
   };
   let s = base;
   try {
@@ -451,7 +453,7 @@ async function sortNow({ ids = null, reason = 'manual', groups = settings.groupP
       for (const r of plan) if (r.category && !saved[r.id]) entries[r.id] = saved[r.id] = r.category;
       await L().saveCategories(session, entries).catch(() => {});
     }
-    const { moved, created, recolored } = await L().apply(session, plan, { folderMode: settings.folderMode, colorTracks: settings.colorTracks });
+    const { moved, created, recolored } = await L().apply(session, plan, { folderMode: settings.folderMode, colorTracks: settings.colorTracks, trackOrder: settings.orderTracks ? trackOrder() : null });
     for (const r of plan) delete overrides[r.id];
     const made = created.length ? ` Created ${created.join(', ')}.` : '';
     const colored = recolored ? ` Recolored ${plural(recolored, 'track')} to match.` : '';
@@ -1104,7 +1106,7 @@ async function bindSession() {
 
 // ---- Song: tempo and key -------------------------------------------------------------------------
 
-let song = { tempo: null, key: null, inputs: null, now: null }; // the latest estimate
+let song = { tempo: null, key: null, inputs: null, now: null, applied: null }; // the latest estimate
 let songBusy = false;
 let songTimer = null;
 
@@ -1121,8 +1123,9 @@ async function refreshSong({ force = false } = {}) {
     const cats = songCategories();
     const inputs = await AddOnAnalysis.songInputs(session, { categoryOf: (id) => cats[id] ?? null });
     const now = await SongSession.current(session);
+    const applied = await SongSession.remembered(session).catch(() => null);
     if (session !== bound) return;
-    song = { tempo: SongLogic.estimateTempo(inputs.tempo), key: SongLogic.estimateKey(inputs.chords), inputs, now };
+    song = { tempo: SongLogic.estimateTempo(inputs.tempo), key: SongLogic.estimateKey(inputs.chords), inputs, now, applied };
     renderSong();
   } catch (e) {
     $('songNow').textContent = `Couldn't read LUNA's analysis: ${e.message}`;
@@ -1132,6 +1135,15 @@ const refreshSongSoon = () => {
   clearTimeout(songTimer);
   songTimer = setTimeout(() => refreshSong(), 1000);
 };
+
+/** " · Applied 90 BPM, G minor on Dec 3": what Auto Sort last set in this session, if anything. */
+function appliedText(a) {
+  const what = [a?.tempo ? `${a.tempo} BPM` : null, a?.key ?? null].filter(Boolean).join(', ');
+  if (!what) return '';
+  const d = a.appliedAt ? new Date(a.appliedAt) : null;
+  const when = d && !Number.isNaN(d.getTime()) ? ` on ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '';
+  return ` · Applied ${what}${when}`;
+}
 
 function renderSong() {
   const { tempo, key, inputs, now } = song;
@@ -1173,7 +1185,7 @@ function renderSong() {
   }
   $('songDetect').disabled = songBusy || !(inputs?.needChords.length);
   // Summary and the session now
-  const nowText = now ? `Session now: ${now.bpm ?? '?'} BPM${now.tempoEvents > 1 ? ' (with tempo changes)' : ''}, ${now.key ? now.key.name : 'no key set'}` : '';
+  const nowText = now ? `Session now: ${now.bpm ?? '?'} BPM${now.tempoEvents > 1 ? ' (with tempo changes)' : ''}, ${now.key ? now.key.name : 'no key set'}${appliedText(song.applied)}` : '';
   $('songNow').textContent = nowText;
   const parts = [];
   if (tempo) parts.push(`${tempo.bpm} BPM${tempo.uncertain ? '?' : ''}`);
@@ -1610,6 +1622,15 @@ const groupAttributes = () => {
   const a = (settings.groupAttributes ?? []).filter((x) => L().GROUP_ATTRIBUTES.includes(x));
   return a.length ? a : ['mix', 'edit'];
 };
+function renderTrackOrder() {
+  if (document.activeElement !== $('trackOrder')) $('trackOrder').value = trackOrderText();
+  $('trackOrder').disabled = !settings.orderTracks;
+  $('trackOrderReset').disabled = settings.trackOrder == null;
+  const bad = L().trackOrderProblems(trackOrderText());
+  $('trackOrderNote').textContent = bad.length ? `Not used (no category named): ${bad.join(' · ')}` : '';
+}
+const trackOrderText = () => settings.trackOrder ?? L().TRACK_ORDER_TEXT;
+const trackOrder = () => L().parseTrackOrder(trackOrderText());
 const cleanContext = () => ({ words: String(settings.cleanWords ?? '').split(',').map((w) => w.trim()).filter(Boolean) });
 
 let cleanList = []; // [{ id, from, to, on }]
@@ -1702,6 +1723,15 @@ function bindControls() {
   check('colorAlsoDetects', 'colorAlsoDetects', resetDetector);
   check('keepChords', 'keepChords');
   check('groupPerFolder', 'groupPerFolder');
+  check('orderTracks', 'orderTracks', renderTrackOrder);
+  $('trackOrder').onchange = () => {
+    const text = $('trackOrder').value.trim();
+    settings.trackOrder = !text || text === L().TRACK_ORDER_TEXT ? null : $('trackOrder').value;
+    saveSettings();
+    renderTrackOrder();
+  };
+  $('trackOrderReset').onclick = () => { settings.trackOrder = null; saveSettings(); renderTrackOrder(); };
+  renderTrackOrder();
   check('cleanOnImport', 'cleanOnImport', renderImport);
   bindGroupAndNameControls();
   bindSongControls();

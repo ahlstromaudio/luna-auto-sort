@@ -89,6 +89,14 @@ Tracks are listed under the folder they will land in: your session's folders in 
 order, then folders a sort would create, then **Unsorted**. Change a track's category or
 destination and it moves to its new group right away.
 
+A sort puts the tracks it moves in order inside each folder: kick, snare, hats, toms,
+overheads, rooms; lead vocal, doubles, harmonies, BGVs, adlibs; and so on per category.
+Edit the order under Settings > **Track order** (one line per category). Tracks already in
+a folder stay where they are.
+
+Imported stems with no audio at all (silent from start to end) are flagged on the Import
+tab, and a warning after the import lists them, with a button that selects them in LUNA.
+
 - **Select** with click, Shift-click (range) and Cmd-click (add/remove), the row checkboxes,
   or a group's checkbox. With **Sync selection with LUNA** on, selecting here selects those
   tracks in LUNA and the other way around.

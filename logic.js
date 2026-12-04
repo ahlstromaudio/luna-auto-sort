@@ -86,6 +86,22 @@ const INSTRUMENT_MAP = {
   undefined: null,
 };
 
+// The order tracks take inside a folder, per category: one line per category, slots separated
+// by commas, alternatives within a slot by "/". A track takes the first slot its name matches;
+// tracks matching none go after the rest. Ties keep the names' natural order (Tom 1, Tom 2,
+// Tom 10). Editable in Settings ("Track order inside folders").
+const TRACK_ORDER_TEXT = [
+  'Drums: kick/kik/bd/bass drum, snare/snr/sn, rim, hat/hats/hh/hihat/hi hat, tom/toms/ft, oh/ohs/overhead/cymbal, ride, crash, room/rooms/amb, clap, loop/break, drums/kit',
+  'Perc: shaker, tamb/tambourine, conga, bongo, cowbell, clap, perc',
+  'Bass: di, amp, sub/808, synth, bass',
+  'Guitars: acoustic/ac/agtr/nylon, electric/elec/egtr, lead/solo, amp, di',
+  'Keys: piano/pno, rhodes/ep/epiano, wurli, organ/b3/hammond, clav, keys',
+  'Synths: pad, lead, arp, pluck, bass, synth',
+  'Strings: violin/vln, viola, cello/vc, bass, strings, brass, horns, woodwind',
+  'Vocals: lead/lv/main/ld, dbl/double/dub, harm/harmony, bgv/bv/backing/background, oohs/aahs, adlib/ad lib, vox fx',
+  'FX: riser, impact, sweep, reverse, noise, atmos',
+].join('\n');
+
 const rid = () => Math.random().toString(36).slice(2, 10);
 
 const DEFAULT_PRESET = {
@@ -102,6 +118,7 @@ const DEFAULT_PRESET = {
 
 const AddOnLogic = {
   INSTRUMENT_MAP,
+  TRACK_ORDER_TEXT,
   CATEGORIES,
   SUBTYPES,
 
@@ -584,18 +601,73 @@ const AddOnLogic = {
     return parent;
   },
 
+  // ---- Track order inside folders ---------------------------------------------------------------
+
+  /**
+   * "Drums: kick/kik, snare" -> { drums: [['kick', 'kik'], ['snare']] }. A line's label is a
+   * category id or folder name (case ignored); unknown labels and empty slots are dropped.
+   */
+  parseTrackOrder(text) {
+    const out = {};
+    for (const line of String(text ?? '').split(/\n/)) {
+      const m = line.match(/^\s*([^:]+):(.*)$/);
+      if (!m) continue;
+      const label = m[1].trim().toLowerCase();
+      const cat = CATEGORIES.find((c) => c.id === label || c.folder.toLowerCase() === label);
+      if (!cat) continue;
+      out[cat.id] = m[2].split(',').map((slot) => slot.split('/').map((k) => AddOnLogic.normalizeName(k)).filter(Boolean)).filter((alts) => alts.length);
+    }
+    return out;
+  },
+
+  /** Lines a user wrote that name no category, for Settings to point out. */
+  trackOrderProblems(text) {
+    return String(text ?? '').split(/\n/).map((l) => l.trim()).filter((l) => l && !Object.keys(AddOnLogic.parseTrackOrder(l)).length);
+  },
+
+  /**
+   * A name's slot in its category's order: the index of the first slot it matches, or the slot
+   * count when none does. Keywords of 1 or 2 letters ("di", "sn", "oh") must be a whole word, so
+   * "Bass Dist" isn't a DI; longer ones match the start of a word ("overhead" finds "Overheads").
+   */
+  orderRank(name, category, order) {
+    const slots = order?.[category] ?? [];
+    const words = AddOnLogic.normalizeName(name).split(' ');
+    const has = (k) => (k.length <= 2 && !k.includes(' ') ? words.includes(k) : AddOnLogic.nameHasKeyword(name, k));
+    const i = slots.findIndex((alts) => alts.some(has));
+    return i === -1 ? slots.length : i;
+  },
+
+  /**
+   * Plan rows (or { id, name, category }) in the order they should sit in a folder: by category
+   * (CATEGORIES order, unknown last), then slot, then natural name order, then as given.
+   */
+  orderRows(rows, order) {
+    const catIndex = (c) => {
+      const i = CATEGORIES.findIndex((x) => x.id === c);
+      return i === -1 ? CATEGORIES.length : i;
+    };
+    const natural = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+    return rows
+      .map((r, i) => ({ r, i, c: catIndex(r.category), k: AddOnLogic.orderRank(r.name, r.category, order) }))
+      .sort((a, b) => a.c - b.c || a.k - b.k || natural(a.r.name, b.r.name) || a.i - b.i)
+      .map((x) => x.r);
+  },
+
   /**
    * Run a plan. Missing folders are created first, each its own undo step: LUNA holds back
    * new folders inside a transaction, so they can't be made and filled in one. Then every
    * move happens in a single undo step ("Auto Sort"). Tracks go after whatever the folder
    * already holds, so a template's own tracks keep their place. With `colorTracks`, each
-   * moved track also takes its folder's color, in the same undo step.
+   * moved track also takes its folder's color, in the same undo step. With `trackOrder` (from
+   * parseTrackOrder), the tracks moved into each folder go in that order (orderRows); tracks
+   * already in the folder stay where they are.
    * Returns { moved, created, recolored }.
    */
-  async apply(session, plan, { folderMode = 'summing', colorFolders = true, colorTracks = true } = {}) {
+  async apply(session, plan, { folderMode = 'summing', colorFolders = true, colorTracks = true, trackOrder = null } = {}) {
     if (plan.length === 0) return { moved: 0, created: [], recolored: 0 };
     const groups = new Map(); // lower-case dest -> { dest, ids }
-    for (const r of plan) {
+    for (const r of trackOrder ? AddOnLogic.orderRows(plan, trackOrder) : plan) {
       const key = AddOnLogic.joinPath(AddOnLogic.splitPath(r.dest)).toLowerCase();
       if (!groups.has(key)) groups.set(key, { dest: r.dest, ids: [] });
       groups.get(key).ids.push(r.id);
@@ -614,7 +686,13 @@ const AddOnLogic = {
     let recolored = 0;
     await session.transaction('Auto Sort', async () => {
       for (const g of groups.values()) {
-        await session.moveToFolder(g.ids, g.folder, g.after ? { after: g.after } : {});
+        // One move per track, each after the one before, so the order holds whatever order
+        // LUNA would give a batch. The undo step is still one: the transaction's.
+        let after = g.after;
+        for (const id of g.ids) {
+          await session.moveToFolder([id], g.folder, after ? { after } : {});
+          after = id;
+        }
       }
       if (colorTracks) {
         for (const g of groups.values()) {

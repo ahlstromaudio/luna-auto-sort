@@ -40,7 +40,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 169 passing
+   npm test                                  # expect 184 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
@@ -131,6 +131,7 @@ A rule is `{ category?, keywords?, color?, dest }`, and every condition it sets 
 - Tracks go after a folder's existing children.
 - With `colorTracks`, each moved track takes its folder's color. Before that, the sort saves the track's category (context `com.ahlstromaudio.auto_sort.tracks`, record = track id, field `category`), so it's still known after the color changes.
 - Tracks already in another folder are left alone unless the user opts in or picks a destination by hand.
+- **Track order inside folders** (2026-12-03, Settings "Track order", on by default): `apply(..., { trackOrder })` puts the tracks moved into each folder in order with `orderRows`: category (CATEGORIES order), then the slot from `TRACK_ORDER_TEXT` (one line per category, slots by comma, alternatives by "/", e.g. kick, snare, hat, tom, OH, ride, crash, room…; vocals lead, dbl, harm, bgv, oohs, adlib), then natural name order (Tom 2 before Tom 10). Keywords of 1–2 letters must be a whole word ("di" isn't "Dist"); longer ones match a word's start. Tracks already in the folder don't move; new ones go after them. Each track is its own `moveToFolder` with `after` the previous one (still one transaction), because a batch move's order in LUNA isn't documented. `settings.trackOrder` null = the built-in text, so improvements to it reach users who never edited it.
 
 **Auto-sort** (`createDetector`):
 - A new track counts as detected when `instrumentDetermined` arrives, or the tracker says all its files are analyzed (`detected(id)`, or `added(..., { detected })`).
@@ -171,6 +172,7 @@ HTML-dropped `File`s (browser only) have no path, so they are always uploaded.
   - Any other clip whose start moved is moved back with `clip.move(tickAtSeconds(old))`.
   - An audio clip that was already stretched (length ≠ source span) is the user's stretch: left alone, counted as `stretched` and reported.
   - Mock: `delete_clip` removes the uid from every lane, and `finishTake` names every clip `take1`, so tests give each clip its own uid with `insertClip`. The applied tempo and key are saved in the session (context `com.ahlstromaudio.auto_sort`, record `song`, field `value`, JSON).
+- The Song box's "Session now" line adds "Applied 90 BPM, G minor on Dec 3" from the saved song record (`SongSession.remembered`), read on every refresh.
 - Key signatures follow the spelling given (Gb major −6, F# major 6). Over 7 gets respelled (D# major → −3). Keys known only by pitch class use the display spelling: fewer accidentals, sharps on a tie.
 
 **New Mix** (0.5 milestone 4; the first tab):
@@ -324,6 +326,7 @@ Use the `verify-add-on` skill. In order:
 17. Groups: do the groups show in LUNA's groups list with the right members and attributes? Does adding to an existing group work?
 18. Name cleanup: are the renames right on real bounce names, and does a preset loaded later keep them (`name_modified`)?
 19. Is one undo step per rename acceptable, or should cleanup use `name.set` in one transaction (losing the user-name mark)?
+20. Track order: does a sort put the drums in Kick, Snare, Hat, Toms, OH, Room order in real LUNA, still as one undo step? How long do 56 single-track moves take compared with the old batched move?
 
 ## Conventions
 
@@ -347,7 +350,7 @@ Use the `verify-add-on` skill. In order:
 1. Gain staging on import (clip gain to a target peak or RMS).
 2. ~~Warn about silent stems~~ Built (pop-up after import). Still open: skip or park them; flag duplicates and sample-rate mismatches with the session.
 3. ~~Name cleanup~~ Built in 0.5.
-4. Track order inside folders per preset (Kick, Snare, Toms, OH, Room).
+4. ~~Track order inside folders~~ Built (one order in Settings, not per preset). Still open: place late arrivals among a folder's existing tracks instead of after them.
 5. ~~Missing-stem check~~ Built in 0.5 (New Mix report).
 6. References ("Ref", "Mix", "Rough") into a muted reference folder.
 7. Learn keywords from corrections ("Oohs 2" moved to BGVs → offer to add "oohs").

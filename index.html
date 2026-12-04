@@ -109,6 +109,9 @@
     #cleanTable td { padding: 2px 10px 2px 4px; color: #aaa; }
     #cleanTable td.to { color: var(--accent); }
     #cleanWords { width: 220px; }
+    #trackOrder { width: 100%; box-sizing: border-box; font: 11px/1.5 ui-monospace, Menlo, monospace; background: #1a1a1a; color: #ddd; border: 1px solid #3a3a3a; border-radius: 6px; padding: 6px 8px; resize: vertical; }
+    #trackOrder:disabled { opacity: .5; }
+    #trackOrderNote.warn { color: #e8b44a; }
     #song { display: block; }
     #song summary { cursor: pointer; color: #bbb; }
     #songSummary { color: var(--accent); margin-left: 6px; }
@@ -294,6 +297,12 @@
       <label>Wait until nothing has changed for <input type="number" id="quietSec" min="1" max="30"> seconds</label>
       <label>Give up waiting for LUNA's detection after <input type="number" id="maxSec" min="5" max="120"> seconds</label>
       <label><input type="checkbox" id="colorAlsoDetects"> Also count a color change as detection</label>
+
+      <h3>Track order</h3>
+      <label><input type="checkbox" id="orderTracks"> Put sorted tracks in order inside each folder</label>
+      <textarea id="trackOrder" rows="9" spellcheck="false"></textarea>
+      <div class="row"><button id="trackOrderReset">Reset to default</button><span id="trackOrderNote" class="note warn"></span></div>
+      <p class="note">One line per category. A track takes the first slot (between commas) its name matches; "/" separates other names for the same slot. Tracks matching none go last, and ties go by name (Tom 2 before Tom 10). Only tracks a sort moves are ordered: tracks already in the folder stay where they are, and new ones go after them.</p>
 
       <h3>Groups and names</h3>
       <label><input type="checkbox" id="groupPerFolder"> After a sort, make a LUNA group for each folder that got tracks</label>
