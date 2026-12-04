@@ -91,8 +91,10 @@ destination and it moves to its new group right away.
 
 A sort puts the tracks it moves in order inside each folder: kick, snare, hats, toms,
 overheads, rooms; lead vocal, doubles, harmonies, BGVs, adlibs; and so on per category.
-Edit the order under Settings > **Track order** (one line per category). Tracks already in
-a folder stay where they are.
+Within each part, stems that name a song section go in song order (intro, verse,
+pre-chorus, chorus, post-chorus, bridge, breakdown, outro), wherever the section is in the
+name, so "Verse 1 Lead Vox" through "Lead Vox Chorus 2" stay together. Edit both lists under
+Settings > **Track order**. Tracks already in a folder stay where they are.
 
 Imported stems with no audio at all (silent from start to end) are flagged on the Import
 tab, and a warning after the import lists them, with a button that selects them in LUNA.

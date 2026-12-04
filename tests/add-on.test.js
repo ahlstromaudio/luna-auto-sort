@@ -633,3 +633,40 @@ describe('track order inside folders', () => {
     expect(contents(session, 'Vocals')).toEqual(['Lead Vox', 'Vox Dbl', 'BGV 1']);
   }, 30000);
 });
+
+describe('song sections inside a slot', () => {
+  const ORDER = logic.parseTrackOrder(logic.TRACK_ORDER_TEXT);
+  const SECTIONS = logic.parseSectionOrder(logic.SECTION_ORDER_TEXT);
+  const sec = (name) => logic.sectionOf(name, SECTIONS);
+
+  it.each([
+    ['Chorus Lead Vox', { rank: 3, num: 0 }], ['Lead Vox Chorus 2', { rank: 3, num: 2 }], ['Pre Chorus Lead', { rank: 2, num: 0 }],
+    ['PreChorus Dbl', { rank: 2, num: 0 }], ['Lead_PreChorus2', { rank: 2, num: 2 }], ['Post Chorus Oohs', { rank: 4, num: 0 }],
+    ['Lead V2', { rank: 1, num: 2 }], ['Verse1 Lead', { rank: 1, num: 1 }], ['Hook Vox', { rank: 3, num: 0 }],
+    ['Lead Chorus Pre FX', { rank: 3, num: 0 }], ['Bridge BGV', { rank: 5, num: 0 }], ['Outro Adlib', { rank: 7, num: 0 }],
+    ['Lead Vox', null], ['Vox Dist', null], ['Chorusline', null],
+  ])('%s -> %j', (name, want) => {
+    expect(sec(name)).toEqual(want);
+  });
+
+  it('keeps the part first, then the song sections in order', () => {
+    const names = ['Lead Vox Chorus 2', 'Dbl Chorus', 'Chorus Lead Vox', 'Lead Vox', 'Verse 2 Lead', 'Lead Vox Bridge', 'Pre Chorus Lead Vox', 'Verse 1 Lead', 'Dbl Verse', 'BGV High Chorus', 'BGV Low Verse', 'BGV High Verse', 'BGV Low Chorus'];
+    const rows = names.map((name) => ({ name, category: 'vocals' }));
+    expect(logic.orderRows(rows, ORDER, SECTIONS).map((r) => r.name)).toEqual([
+      'Lead Vox', 'Verse 1 Lead', 'Verse 2 Lead', 'Pre Chorus Lead Vox', 'Chorus Lead Vox', 'Lead Vox Chorus 2', 'Lead Vox Bridge',
+      'Dbl Verse', 'Dbl Chorus',
+      'BGV High Verse', 'BGV Low Verse', 'BGV High Chorus', 'BGV Low Chorus',
+    ]);
+    // Without sections: names only within each slot, as before.
+    expect(logic.orderRows(rows, ORDER).map((r) => r.name).slice(0, 3)).toEqual(['Chorus Lead Vox', 'Lead Vox', 'Lead Vox Bridge']);
+  });
+
+  it('a sort applies the section order', async () => {
+    const { engine, session } = await connected(['Chorus Lead', 'Verse Lead', 'Pre Lead', 'Intro Lead']);
+    const preset = logic.normalizePreset({ name: 'P', rules: [{ category: 'vocals', dest: 'Vocals' }] });
+    const plan = logic.plan(session, preset, {}, { categories: { 'Chorus Lead': 'vocals', 'Verse Lead': 'vocals', 'Pre Lead': 'vocals', 'Intro Lead': 'vocals' } });
+    await logic.apply(session, plan, { trackOrder: ORDER, sectionOrder: SECTIONS });
+    await engine.settled();
+    expect(contents(session, 'Vocals')).toEqual(['Intro Lead', 'Verse Lead', 'Pre Lead', 'Chorus Lead']);
+  }, 30000);
+});

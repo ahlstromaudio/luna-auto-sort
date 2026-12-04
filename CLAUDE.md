@@ -40,7 +40,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 184 passing
+   npm test                                  # expect 201 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
@@ -132,6 +132,7 @@ A rule is `{ category?, keywords?, color?, dest }`, and every condition it sets 
 - With `colorTracks`, each moved track takes its folder's color. Before that, the sort saves the track's category (context `com.ahlstromaudio.auto_sort.tracks`, record = track id, field `category`), so it's still known after the color changes.
 - Tracks already in another folder are left alone unless the user opts in or picks a destination by hand.
 - **Track order inside folders** (2026-12-03, Settings "Track order", on by default): `apply(..., { trackOrder })` puts the tracks moved into each folder in order with `orderRows`: category (CATEGORIES order), then the slot from `TRACK_ORDER_TEXT` (one line per category, slots by comma, alternatives by "/", e.g. kick, snare, hat, tom, OH, ride, crash, room…; vocals lead, dbl, harm, bgv, oohs, adlib), then natural name order (Tom 2 before Tom 10). Keywords of 1–2 letters must be a whole word ("di" isn't "Dist"); longer ones match a word's start. Tracks already in the folder don't move; new ones go after them. Each track is its own `moveToFolder` with `after` the previous one (still one transaction), because a batch move's order in LUNA isn't documented. `settings.trackOrder` null = the built-in text, so improvements to it reach users who never edited it.
+- **Song sections** (2026-12-04, Connor chose "part first"): within a slot, `sectionOf(name, parseSectionOrder(SECTION_ORDER_TEXT))` finds a section anywhere in the name as whole words (intro, verse/vs/v, pre chorus/pre/pc, chorus/hook/ch, post chorus, bridge, breakdown, outro/tag), earliest match first, then the longer one ("Pre Chorus" beats "Chorus"), with the number after it ("V2", "Chorus 2"). Order: tracks naming no section, then sections in song order, then their numbers, then the name. So all leads (verse, pre, chorus…) come before all doubles. Settings "Song sections" (`settings.sectionOrder`, null = built-in, empty = off).
 
 **Auto-sort** (`createDetector`):
 - A new track counts as detected when `instrumentDetermined` arrives, or the tracker says all its files are analyzed (`detected(id)`, or `added(..., { detected })`).

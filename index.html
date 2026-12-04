@@ -109,8 +109,9 @@
     #cleanTable td { padding: 2px 10px 2px 4px; color: #aaa; }
     #cleanTable td.to { color: var(--accent); }
     #cleanWords { width: 220px; }
-    #trackOrder { width: 100%; box-sizing: border-box; font: 11px/1.5 ui-monospace, Menlo, monospace; background: #1a1a1a; color: #ddd; border: 1px solid #3a3a3a; border-radius: 6px; padding: 6px 8px; resize: vertical; }
-    #trackOrder:disabled { opacity: .5; }
+    label.stack { display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; }
+    #trackOrder, #sectionOrder { width: 100%; box-sizing: border-box; font: 11px/1.5 ui-monospace, Menlo, monospace; background: #1a1a1a; color: #ddd; border: 1px solid #3a3a3a; border-radius: 6px; padding: 6px 8px; resize: vertical; }
+    #trackOrder:disabled, #sectionOrder:disabled { opacity: .5; }
     #trackOrderNote.warn { color: #e8b44a; }
     #song { display: block; }
     #song summary { cursor: pointer; color: #bbb; }
@@ -302,7 +303,10 @@
       <label><input type="checkbox" id="orderTracks"> Put sorted tracks in order inside each folder</label>
       <textarea id="trackOrder" rows="9" spellcheck="false"></textarea>
       <div class="row"><button id="trackOrderReset">Reset to default</button><span id="trackOrderNote" class="note warn"></span></div>
-      <p class="note">One line per category. A track takes the first slot (between commas) its name matches; "/" separates other names for the same slot. Tracks matching none go last, and ties go by name (Tom 2 before Tom 10). Only tracks a sort moves are ordered: tracks already in the folder stay where they are, and new ones go after them.</p>
+      <label class="stack">Song sections, in song order
+        <textarea id="sectionOrder" rows="2" spellcheck="false"></textarea></label>
+      <div class="row"><button id="sectionOrderReset">Reset to default</button></div>
+      <p class="note">One line per category. A track takes the first slot (between commas) its name matches; "/" separates other names for the same slot. Tracks matching none go last, and ties go by name (Tom 2 before Tom 10). Within a slot, tracks that name a song section anywhere in the name ("Chorus Lead Vox", "Lead Vox Ch2") go in song order, after the ones that name none, so each section's parts stay together; leave the sections empty to turn that off. Only tracks a sort moves are ordered: tracks already in the folder stay where they are, and new ones go after them.</p>
 
       <h3>Groups and names</h3>
       <label><input type="checkbox" id="groupPerFolder"> After a sort, make a LUNA group for each folder that got tracks</label>

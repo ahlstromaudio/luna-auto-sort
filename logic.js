@@ -102,6 +102,12 @@ const TRACK_ORDER_TEXT = [
   'FX: riser, impact, sweep, reverse, noise, atmos',
 ].join('\n');
 
+// Song sections, in song order: slots by comma, other names for a slot by "/". Inside a track
+// order slot (all the leads, say), tracks naming a section sit in this order, so every chorus
+// lead stays together. Names are whole words; "Pre Chorus" wins over the "Chorus" inside it.
+// Editable in Settings ("Song sections").
+const SECTION_ORDER_TEXT = 'intro, verse/vs/vrs/v, pre chorus/prechorus/pre/pc, chorus/chorous/hook/refrain/ch/chr/cho, post chorus/postchorus/post, bridge/br/middle 8, breakdown, outro/ending/tag';
+
 const rid = () => Math.random().toString(36).slice(2, 10);
 
 const DEFAULT_PRESET = {
@@ -119,6 +125,7 @@ const DEFAULT_PRESET = {
 const AddOnLogic = {
   INSTRUMENT_MAP,
   TRACK_ORDER_TEXT,
+  SECTION_ORDER_TEXT,
   CATEGORIES,
   SUBTYPES,
 
@@ -638,19 +645,56 @@ const AddOnLogic = {
     return i === -1 ? slots.length : i;
   },
 
+  /** "intro, verse/vs" -> [[['intro']], [['verse'], ['vs']]]: each name as its words. */
+  parseSectionOrder(text) {
+    return String(text ?? '')
+      .split(/[,\n]/)
+      .map((slot) => slot.split('/').map((k) => AddOnLogic.normalizeName(k)).filter(Boolean).map((k) => k.split(' ')))
+      .filter((alts) => alts.length);
+  },
+
+  /**
+   * The song section a name mentions: { rank, num } (rank in `sections`, num the number after
+   * it, as in "Verse 2" or "V2", else 0), or null. The earliest match in the name wins, then
+   * the longer one, so "Pre Chorus Lead" is a pre-chorus and "Lead Chorus Pre FX" a chorus.
+   */
+  sectionOf(name, sections) {
+    if (!sections?.length) return null;
+    const words = AddOnLogic.normalizeName(name).split(' ');
+    let best = null;
+    sections.forEach((alts, rank) => {
+      for (const alt of alts) {
+        for (let i = 0; i + alt.length <= words.length; i++) {
+          if (!alt.every((w, j) => words[i + j] === w)) continue;
+          if (!best || i < best.at || (i === best.at && alt.length > best.len)) {
+            const next = words[i + alt.length];
+            best = { rank, num: /^\d+$/.test(next ?? '') ? Number(next) : 0, at: i, len: alt.length };
+          }
+          break;
+        }
+      }
+    });
+    return best && { rank: best.rank, num: best.num };
+  },
+
   /**
    * Plan rows (or { id, name, category }) in the order they should sit in a folder: by category
-   * (CATEGORIES order, unknown last), then slot, then natural name order, then as given.
+   * (CATEGORIES order, unknown last), then slot, then song section (with `sections` from
+   * parseSectionOrder: tracks naming no section first, then sections in song order and their
+   * numbers), then natural name order, then as given.
    */
-  orderRows(rows, order) {
+  orderRows(rows, order, sections = null) {
     const catIndex = (c) => {
       const i = CATEGORIES.findIndex((x) => x.id === c);
       return i === -1 ? CATEGORIES.length : i;
     };
     const natural = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
     return rows
-      .map((r, i) => ({ r, i, c: catIndex(r.category), k: AddOnLogic.orderRank(r.name, r.category, order) }))
-      .sort((a, b) => a.c - b.c || a.k - b.k || natural(a.r.name, b.r.name) || a.i - b.i)
+      .map((r, i) => {
+        const sec = AddOnLogic.sectionOf(r.name, sections);
+        return { r, i, c: catIndex(r.category), k: AddOnLogic.orderRank(r.name, r.category, order), s: sec ? sec.rank : -1, n: sec ? sec.num : 0 };
+      })
+      .sort((a, b) => a.c - b.c || a.k - b.k || a.s - b.s || a.n - b.n || natural(a.r.name, b.r.name) || a.i - b.i)
       .map((x) => x.r);
   },
 
@@ -660,14 +704,15 @@ const AddOnLogic = {
    * move happens in a single undo step ("Auto Sort"). Tracks go after whatever the folder
    * already holds, so a template's own tracks keep their place. With `colorTracks`, each
    * moved track also takes its folder's color, in the same undo step. With `trackOrder` (from
-   * parseTrackOrder), the tracks moved into each folder go in that order (orderRows); tracks
+   * parseTrackOrder) and `sectionOrder` (parseSectionOrder), the tracks moved into each folder
+   * go in that order (orderRows); tracks
    * already in the folder stay where they are.
    * Returns { moved, created, recolored }.
    */
-  async apply(session, plan, { folderMode = 'summing', colorFolders = true, colorTracks = true, trackOrder = null } = {}) {
+  async apply(session, plan, { folderMode = 'summing', colorFolders = true, colorTracks = true, trackOrder = null, sectionOrder = null } = {}) {
     if (plan.length === 0) return { moved: 0, created: [], recolored: 0 };
     const groups = new Map(); // lower-case dest -> { dest, ids }
-    for (const r of trackOrder ? AddOnLogic.orderRows(plan, trackOrder) : plan) {
+    for (const r of trackOrder ? AddOnLogic.orderRows(plan, trackOrder, sectionOrder) : plan) {
       const key = AddOnLogic.joinPath(AddOnLogic.splitPath(r.dest)).toLowerCase();
       if (!groups.has(key)) groups.set(key, { dest: r.dest, ids: [] });
       groups.get(key).ids.push(r.id);

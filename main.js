@@ -39,7 +39,7 @@ function loadSettings() {
     // Groups and names (0.5)
     groupPerFolder: false, groupAttributes: ['mix', 'edit'], cleanOnImport: false, cleanWords: '',
     // Track order inside folders. `trackOrder` null = the built-in order (AddOnLogic.TRACK_ORDER_TEXT).
-    orderTracks: true, trackOrder: null,
+    orderTracks: true, trackOrder: null, sectionOrder: null,
   };
   let s = base;
   try {
@@ -453,7 +453,7 @@ async function sortNow({ ids = null, reason = 'manual', groups = settings.groupP
       for (const r of plan) if (r.category && !saved[r.id]) entries[r.id] = saved[r.id] = r.category;
       await L().saveCategories(session, entries).catch(() => {});
     }
-    const { moved, created, recolored } = await L().apply(session, plan, { folderMode: settings.folderMode, colorTracks: settings.colorTracks, trackOrder: settings.orderTracks ? trackOrder() : null });
+    const { moved, created, recolored } = await L().apply(session, plan, { folderMode: settings.folderMode, colorTracks: settings.colorTracks, trackOrder: settings.orderTracks ? trackOrder() : null, sectionOrder: settings.orderTracks ? L().parseSectionOrder(sectionOrderText()) : null });
     for (const r of plan) delete overrides[r.id];
     const made = created.length ? ` Created ${created.join(', ')}.` : '';
     const colored = recolored ? ` Recolored ${plural(recolored, 'track')} to match.` : '';
@@ -1626,10 +1626,14 @@ function renderTrackOrder() {
   if (document.activeElement !== $('trackOrder')) $('trackOrder').value = trackOrderText();
   $('trackOrder').disabled = !settings.orderTracks;
   $('trackOrderReset').disabled = settings.trackOrder == null;
+  if (document.activeElement !== $('sectionOrder')) $('sectionOrder').value = sectionOrderText();
+  $('sectionOrder').disabled = !settings.orderTracks;
+  $('sectionOrderReset').disabled = settings.sectionOrder == null;
   const bad = L().trackOrderProblems(trackOrderText());
   $('trackOrderNote').textContent = bad.length ? `Not used (no category named): ${bad.join(' · ')}` : '';
 }
 const trackOrderText = () => settings.trackOrder ?? L().TRACK_ORDER_TEXT;
+const sectionOrderText = () => settings.sectionOrder ?? L().SECTION_ORDER_TEXT;
 const trackOrder = () => L().parseTrackOrder(trackOrderText());
 const cleanContext = () => ({ words: String(settings.cleanWords ?? '').split(',').map((w) => w.trim()).filter(Boolean) });
 
@@ -1731,6 +1735,13 @@ function bindControls() {
     renderTrackOrder();
   };
   $('trackOrderReset').onclick = () => { settings.trackOrder = null; saveSettings(); renderTrackOrder(); };
+  $('sectionOrder').onchange = () => {
+    const text = $('sectionOrder').value.trim();
+    settings.sectionOrder = text === L().SECTION_ORDER_TEXT ? null : text; // empty = no section ordering
+    saveSettings();
+    renderTrackOrder();
+  };
+  $('sectionOrderReset').onclick = () => { settings.sectionOrder = null; saveSettings(); renderTrackOrder(); };
   renderTrackOrder();
   check('cleanOnImport', 'cleanOnImport', renderImport);
   bindGroupAndNameControls();
