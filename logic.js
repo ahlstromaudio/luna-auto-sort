@@ -622,6 +622,29 @@ const AddOnLogic = {
     else await store.set('session', 'preset', name);
   },
 
+  /**
+   * The artist and song this session is for, saved by New Mix, so stems imported later get their
+   * names cleaned the same way (cleanName drops the artist and song). -> { artist, song } ('' when
+   * unknown).
+   */
+  async mixInfo(session) {
+    const store = await AddOnLogic.sessionStore(session);
+    const get = (f) => {
+      const v = store.value('session', f).value;
+      return typeof v === 'string' ? v : '';
+    };
+    return { artist: get('artist'), song: get('song') };
+  },
+
+  async rememberMixInfo(session, { artist = '', song = '' } = {}) {
+    const store = await AddOnLogic.sessionStore(session);
+    for (const [f, v] of [['artist', String(artist ?? '').trim()], ['song', String(song ?? '').trim()]]) {
+      if (!v) continue;
+      if (store.value('session', f).value === undefined) await store.add('session', f, v);
+      else await store.set('session', f, v);
+    }
+  },
+
   // ---- Planning and sorting -------------------------------------------------------------------
 
   /**

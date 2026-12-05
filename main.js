@@ -1023,6 +1023,13 @@ function bindGain() {
     renderGain();
   };
   $('gainOn').onchange = () => save((g) => { g.enabled = $('gainOn').checked; });
+  // New Mix's switch is the same setting (it used to be its own; an old "on" carries over).
+  if (settings.newMix?.gain && !gainSettings().enabled) {
+    settings.gain = { ...gainSettings(), enabled: true };
+    saveSettings();
+  }
+  if (settings.newMix) delete settings.newMix.gain;
+  $('nmGain').onchange = () => save((g) => { g.enabled = $('nmGain').checked; });
   $('gainMode').onchange = () => save((g) => { g.mode = $('gainMode').value; });
   $('gainCeiling').onchange = () => save((g) => { const v = Number($('gainCeiling').value); if (Number.isFinite(v)) g.ceiling = Math.min(0, v); });
   $('gainMaxBoost').onchange = () => save((g) => { const v = Number($('gainMaxBoost').value); if (Number.isFinite(v)) g.maxBoost = Math.max(0, v); });
@@ -1032,6 +1039,7 @@ function bindGain() {
 function renderGain() {
   const g = gainSettings();
   $('gainOn').checked = !!g.enabled;
+  $('nmGain').checked = !!g.enabled;
   $('gainMode').value = g.mode;
   $('gainCeiling').value = g.ceiling;
   $('gainCeiling').disabled = g.mode === 'peak';
@@ -1116,7 +1124,10 @@ async function importStems(items, { onStatus = importStatus, clean = settings.cl
   const ids = [...new Set(tracks.map((t) => t.trackId))].filter((id) => session.tracks.byId(id));
   // Names are tidied before LUNA's detection and the sort read them.
   if (clean) {
-    const changes = L().nameChanges(session, ids, { ...cleanContext(), ...clean });
+    // The artist and song New Mix saved in this session, so later stems lose them too.
+    const info = await L().mixInfo(session).catch(() => ({ artist: '', song: '' }));
+    const ctx = { ...cleanContext(), ...clean, artist: clean.artist || info.artist, song: clean.song || info.song };
+    const changes = L().nameChanges(session, ids, ctx);
     if (changes.length) {
       onStatus(`Cleaning up ${plural(changes.length, 'name')}`);
       await L().renameTracks(session, changes).catch((e) => say(`Couldn't rename every stem: ${e.message}`, 'warn'));
@@ -1239,7 +1250,7 @@ async function bindSession() {
   anchor = null;
   resetDetector();
   song = { tempo: null, key: null, inputs: null, now: null };
-  $('songOffer').hidden = true;
+  closeSongDialog();
   session = luna.sessions.current();
   $('remembered').textContent = '';
   $('autoStatus').textContent = '';
@@ -1334,7 +1345,7 @@ function songCategories() {
 
 /** Read LUNA's analysis again and re-estimate. Quietly does nothing while the box is closed. */
 async function refreshSong({ force = false } = {}) {
-  if (!session || (!force && !$('song').open)) return;
+  if (!session || (!force && !$('song').open && !songDialogOpen)) return;
   const bound = session;
   try {
     const cats = songCategories();
@@ -1478,6 +1489,7 @@ async function applySong({ tempo = true, key = true } = {}) {
     await SongSession.remember(session, { tempo: r.tempo, key: r.key }).catch(() => {});
     const done = [r.tempo ? `tempo ${r.tempo} BPM` : null, r.key ? `key ${r.key}` : null].filter(Boolean).join(' and ');
     say(`${done ? `Set ${done}.` : 'Nothing changed.'}${clipNote(r)} ${r.skipped.join(' ')}`.trim(), r.skipped.length || r.stretched ? 'warn' : 'ok');
+    closeSongDialog();
   } catch (e) {
     say(`Apply failed: ${e.message}`, 'err');
   } finally {
@@ -1488,23 +1500,60 @@ async function applySong({ tempo = true, key = true } = {}) {
 
 // ---- Tempo and key after a sort ----------------------------------------------------------------
 
-const songAsked = new Set(); // session uids already offered (or set) after a sort, in this window
-let songOffered = null; // what the open offer would set: { bpm, key }
+const songAlways = new Set(); // session uids Always has already set (or tried), in this window
+const songDeclined = new Map(); // session uid -> the offer turned down ("Not now"), not asked again
+let songDialogOpen = false;
+let songAskAfterNewMix = null; // New Mix's "ask": the pop-up's text, shown when the run ends
+
+/** "100 BPM and G minor (or B♭ major)": what an offer (SongLogic.offerAfterSort) would set. */
+const offerText = (o) => [o.bpm ? `${o.bpm} BPM` : null, o.key ? (o.key.alternative ? `${o.key.name} (or ${o.key.alternative.name})` : o.key.name) : null].filter(Boolean).join(' and ');
+const offerId = (o) => `${o.bpm ?? ''}|${o.key?.name ?? ''}`;
 
 /**
- * After a sort that moved tracks: per Settings, offer (Ask) or set (Always) the tempo and key the
- * stems say, once per session and only until Auto Sort has set a song there.
+ * The Song bar as a pop-up: its controls (tempo with ½× and 2×, the key list, Detect key, Apply)
+ * move into the dialog while it's open and back into the bar when it closes.
+ */
+function openSongDialog(text) {
+  const body = document.querySelector('#song .song-body');
+  if (body) $('songDialogBody').appendChild(body);
+  $('songDialogText').textContent = text;
+  // Bound here, not at startup: the dialog's markup comes after the scripts in index.html.
+  $('songDialogNo').onclick = closeSongDialog;
+  $('songDialog').onkeydown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      $('songDialogNo').click();
+    }
+  };
+  $('songDialog').hidden = false;
+  songDialogOpen = true;
+  renderSong();
+  $('songApply').focus();
+}
+function closeSongDialog() {
+  if (!songDialogOpen) return;
+  const body = document.querySelector('#songDialogBody .song-body');
+  if (body) $('song').appendChild(body);
+  $('songDialog').hidden = true;
+  songDialogOpen = false;
+}
+
+/**
+ * After a sort that moved tracks, per Settings > Song:
+ *   Ask: when the stems' tempo or key differs from the session's, pop up the Song controls to
+ *        check (½×, 2×, another key) and apply. Not again for an offer turned down.
+ *   Always: set them, once per session, and only until Auto Sort has set a song there.
  */
 async function songAfterSort() {
   const mode = settings.songAfterSort ?? 'ask';
-  if (!session || mode === 'never' || songAsked.has(session.uid) || newMixRunning || songBusy) return;
+  if (!session || mode === 'never' || newMixRunning || songBusy || songDialogOpen) return;
   const bound = session;
   try {
     await refreshSong({ force: true });
     if (session !== bound) return;
-    if (song.applied && (song.applied.tempo || song.applied.key)) return songAsked.add(bound.uid);
     if (mode === 'always') {
-      songAsked.add(bound.uid);
+      if (songAlways.has(bound.uid) || (song.applied && (song.applied.tempo || song.applied.key))) return;
+      songAlways.add(bound.uid);
       songBusy = true;
       try {
         const r = await newMixSong('always', (step) => say(`${step}…`));
@@ -1515,32 +1564,23 @@ async function songAfterSort() {
       }
       return;
     }
-    const offer = SongLogic.offerAfterSort(song);
-    if (!offer) {
-      // Nothing to offer yet; a later sort may bring the stems that tell.
-      if (song.tempo || song.key) songAsked.add(bound.uid);
-      return;
-    }
-    songAsked.add(bound.uid);
-    songOffered = offer;
-    const what = [offer.bpm ? `${offer.bpm} BPM` : null, offer.key ? (offer.key.alternative ? `${offer.key.name} (or ${offer.key.alternative.name})` : offer.key.name) : null].filter(Boolean).join(' and ');
-    const missingKey = !offer.key && !song.key && song.inputs?.needChords.length ? ' Detect key can find the key.' : '';
-    $('songOfferText').textContent = `The stems say ${what}. Set the session to that?${missingKey}`;
-    $('songOffer').hidden = false;
-    $('song').open = true;
-    renderSong();
+    // Ask: compare with the session as it is now, whatever set it before.
+    const offer = SongLogic.offerAfterSort({ ...song, applied: null });
+    if (!offer || songDeclined.get(bound.uid) === offerId(offer)) return;
+    const now = song.now ? [song.now.bpm ? `${SongLogic.roundBpm(song.now.bpm)} BPM` : null, song.now.key?.name ?? 'no key'].filter(Boolean).join(', ') : 'unknown';
+    const keyHint = !offer.key && !song.key && song.inputs?.needChords.length ? ' Detect key can find the key from the chords.' : '';
+    const tempoHint = offer.bpm ? ' Use ½× or 2× if the drums are in half or double time.' : '';
+    openSongDialog(`The stems say ${offerText(offer)}; the session is at ${now}.${tempoHint}${keyHint}`);
+    $('songDialogNo').onclick = () => {
+      songDeclined.set(bound.uid, offerId(offer));
+      closeSongDialog();
+    };
   } catch (e) {
     say(`Couldn't read the tempo and key after the sort: ${e.message}`, 'warn');
   }
 }
 
 function bindSongControls() {
-  $('songOfferApply').onclick = async () => {
-    $('songOffer').hidden = true;
-    // Only what was offered: an uncertain tempo in the box isn't set this way.
-    await applySong({ tempo: !!songOffered?.bpm, key: !!songOffered?.key });
-  };
-  $('songOfferNo').onclick = () => { $('songOffer').hidden = true; };
   $('song').ontoggle = () => { if ($('song').open) refreshSong(); };
   $('songRefresh').onclick = () => refreshSong({ force: true });
   $('songDetect').onclick = detectKey;
@@ -1566,7 +1606,7 @@ function renderSongButtons() {
 
 // ---- New Mix ---------------------------------------------------------------------------------
 
-const NM_DEFAULTS = { clean: true, groups: false, gain: false, pattern: NewMix.DEFAULT_PATTERN, version: 'Mix', defaultTemplate: null, lastDir: null, dirByArtist: {}, presetByTemplate: {}, preset: '', song: 'always', saveOpen: true, saveWhenDone: true };
+const NM_DEFAULTS = { groups: false, pattern: NewMix.DEFAULT_PATTERN, version: 'Mix', defaultTemplate: null, lastDir: null, dirByArtist: {}, presetByTemplate: {}, preset: '', song: 'always', saveOpen: true, saveWhenDone: true };
 const nm = () => (settings.newMix = { ...NM_DEFAULTS, ...(settings.newMix ?? {}) });
 let nmTemplates = [];
 let nmDir = null; // chosen folder for this mix; null = LUNA's default
@@ -1684,10 +1724,11 @@ async function newMixSong(mode, onStatus) {
   }
   const { tempo, key } = song;
   if (mode === 'ask') {
-    $('song').open = true;
     await refreshSong({ force: true });
     const what = [tempo ? `${tempo.bpm} BPM${tempo.uncertain ? ' (uncertain)' : ''}` : null, key ? (key.alternative ? `${key.name} or ${key.alternative.name}` : key.name) : null].filter(Boolean).join(', ');
-    return { note: what ? `Estimated ${what}: check the Song bar on the Tracks tab and press Apply.` : "LUNA's analysis gave no tempo or key to suggest." };
+    // The pop-up opens once New Mix is done (createMix), over the finished session.
+    if (what) songAskAfterNewMix = `The stems say ${what}. Check it (½× or 2× for half or double time, or another key) and apply.`;
+    return { note: what ? `Estimated ${what}: check it in the pop-up and press Apply.` : "LUNA's analysis gave no tempo or key to suggest." };
   }
   const bpm = tempo && !tempo.uncertain ? tempo.bpm : null;
   const r = await SongSession.apply(session, { bpm, key: key ? key.key : null });
@@ -1757,12 +1798,16 @@ async function createMix() {
         await waitForBind(s);
         return newMixPreset(s, t, opts);
       },
-      importStems: () => importStems(items, { onStatus: status, clean: opts.clean ? { artist: $('nmArtist').value, song: $('nmSong').value } : null }),
+      importStems: async () => {
+        // Saved in the new session, so stems imported later are cleaned the same way.
+        await L().rememberMixInfo(session, { artist: $('nmArtist').value, song: $('nmSong').value }).catch(() => {});
+        return importStems(items, { onStatus: status, clean: settings.cleanOnImport ? { artist: $('nmArtist').value, song: $('nmSong').value } : null });
+      },
       waitDetected: (s, ids) => waitForDetection(ids, { onStatus: status }),
       sort: async (s, ids) => {
         const moved = await sortNow({ ids, reason: 'import', groups: !!opts.groups, song: false });
         // Gain staging rides on the sort step: it needs the categories the sort settled.
-        if (opts.gain) {
+        if (gainSettings().enabled) {
           lastGain = await gainStage(lastImportTracks.filter((t) => ids.includes(t.trackId)), status);
           if (lastGain?.error) throw new Error(`Couldn't set clip gain: ${lastGain.error}`);
         }
@@ -1805,7 +1850,11 @@ async function createMix() {
   say(result.ok ? `Created "${name}".` : `New Mix stopped: ${result.error}`, result.ok ? 'ok' : 'err');
   renderNewMix();
   // Warn once, right after the stems came in (not again on a Continue past the import).
-  if (result.steps?.find((x) => x.id === 'import')?.status === 'done' && !resume?.steps?.find((x) => x.id === 'import' && x.status === 'done')) warnAfterImport({ ...result.report, gain: opts.gain ? lastGain : null });
+  if (result.steps?.find((x) => x.id === 'import')?.status === 'done' && !resume?.steps?.find((x) => x.id === 'import' && x.status === 'done')) warnAfterImport({ ...result.report, gain: gainSettings().enabled ? lastGain : null });
+  if (songAskAfterNewMix && session) {
+    openSongDialog(songAskAfterNewMix);
+    songAskAfterNewMix = null;
+  }
 }
 
 /**
@@ -1925,7 +1974,7 @@ function bindNewMixControls() {
   $('nmPreset').onchange = () => { nm().preset = $('nmPreset').value; saveSettings(); };
   $('nmSongMode').value = o.song;
   $('nmSongMode').onchange = () => { nm().song = $('nmSongMode').value; saveSettings(); };
-  for (const [id, key] of [['nmClean', 'clean'], ['nmGroups', 'groups'], ['nmGain', 'gain'], ['nmSaveOpen', 'saveOpen'], ['nmSaveWhenDone', 'saveWhenDone']]) {
+  for (const [id, key] of [['nmGroups', 'groups'], ['nmSaveOpen', 'saveOpen'], ['nmSaveWhenDone', 'saveWhenDone']]) {
     $(id).checked = !!o[key];
     $(id).onchange = () => { nm()[key] = $(id).checked; saveSettings(); };
   }
@@ -1963,8 +2012,12 @@ const trackOrder = () => L().parseTrackOrder(trackOrderText());
 const cleanContext = () => ({ words: String(settings.cleanWords ?? '').split(',').map((w) => w.trim()).filter(Boolean) });
 
 let cleanList = []; // [{ id, from, to, on }]
-function openCleanPanel() {
+async function openCleanPanel() {
   if (!session) return;
+  // Start from the artist and song New Mix saved in this session, as an import does.
+  const info = await L().mixInfo(session).catch(() => ({ artist: '', song: '' }));
+  if (!$('cleanSong').value) $('cleanSong').value = info.song;
+  if (!$('cleanArtist').value) $('cleanArtist').value = info.artist;
   $('cleanPanel').hidden = false;
   renderCleanPanel();
 }
@@ -2072,7 +2125,16 @@ function bindControls() {
   };
   $('sectionOrderReset').onclick = () => { settings.sectionOrder = null; saveSettings(); renderTrackOrder(); };
   renderTrackOrder();
-  check('cleanOnImport', 'cleanOnImport', renderImport);
+  // One switch for name cleanup on import, New Mix's included. New Mix's own switch (on by
+  // default) used to be separate; once, its value becomes the shared one.
+  if (!settings.cleanUnified) {
+    if (settings.newMix?.clean !== false) settings.cleanOnImport = true;
+    settings.cleanUnified = true;
+    saveSettings();
+  }
+  check('cleanOnImport', 'cleanOnImport', () => { $('nmClean').checked = settings.cleanOnImport; renderImport(); });
+  $('nmClean').checked = !!settings.cleanOnImport;
+  $('nmClean').onchange = () => { settings.cleanOnImport = $('nmClean').checked; $('cleanOnImport').checked = settings.cleanOnImport; saveSettings(); renderImport(); };
   bindGroupAndNameControls();
   bindSongControls();
   bindNewMixControls();

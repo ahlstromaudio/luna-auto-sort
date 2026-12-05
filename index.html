@@ -26,11 +26,6 @@
     <details id="song" class="bar">
       <summary><b>Song</b> <span id="songSummary">tempo and key from LUNA's analysis</span></summary>
       <div class="song-body">
-        <div id="songOffer" class="row offer" hidden role="status">
-          <span id="songOfferText"></span>
-          <button id="songOfferApply" class="primary">Apply</button>
-          <button id="songOfferNo">Not now</button>
-        </div>
         <div class="row">
           <span class="lbl">Tempo</span>
           <input type="number" id="songBpm" min="20" max="400" step="0.01"> BPM
@@ -118,9 +113,9 @@
       <h3>Options</h3>
       <label>Preset <select id="nmPreset"></select></label>
       <label>Tempo and key <select id="nmSongMode"><option value="always">set them from the stems</option><option value="ask">estimate, then let me check and apply</option><option value="never">leave the template's</option></select></label>
-      <label><input type="checkbox" id="nmClean"> Clean up stem names (also removes the artist and song)</label>
+      <label><input type="checkbox" id="nmClean"> Clean up stem names, also removing the artist and song (the same switch as Settings, so stems imported later get the same cleanup)</label>
       <label><input type="checkbox" id="nmGroups"> Make a LUNA group for each folder that gets stems</label>
-      <label><input type="checkbox" id="nmGain"> Set clip gain on the stems (targets in Settings > Gain staging)</label>
+      <label><input type="checkbox" id="nmGain"> Set clip gain on the stems (the same switch as Settings &gt; Gain staging, where the targets are)</label>
       <label><input type="checkbox" id="nmSaveOpen"> Save the open session first</label>
       <label><input type="checkbox" id="nmSaveWhenDone"> Save the new session when done</label>
 
@@ -189,7 +184,7 @@
         <label><input type="checkbox" class="gattr" value="send"> Send</label>
       </div>
       <p class="note">A group already named like the folder gets the new tracks added. Each group is its own undo step.</p>
-      <label><input type="checkbox" id="cleanOnImport"> Clean up the names of imported stems</label>
+      <label><input type="checkbox" id="cleanOnImport"> Clean up the names of imported stems (New Mix too); in a New Mix session, also the artist and song it was made for</label>
       <label>Also remove these words <input type="text" id="cleanWords" placeholder="e.g. print, v2, rough" spellcheck="false"></label>
       <p class="note">Removes track numbers, bounce words (bounce, stem, export, print…), tempo like "120bpm", and on New Mix the song and artist. All-caps or all-lower names get title case; BGV, DBL, OH and the like stay in capitals. Renames are marked as yours, like LUNA's own rename, and each is its own undo step.</p>
 
@@ -197,7 +192,7 @@
       <label>After a sort, set the session's tempo and key from the stems
         <select id="songAfterSort"><option value="ask">Ask</option><option value="always">Always</option><option value="never">Never</option></select></label>
       <label><input type="checkbox" id="keepChords"> Keep chords from Detect key on LUNA's chord ruler</label>
-      <p class="note">After a sort: once per session, and only until Auto Sort has set a tempo or key there. Ask opens the Song bar with what the stems say; Always sets it (running Detect key first if no stem has chords) and skips an uncertain tempo. New Mix has its own option. Apply sets the tempo only in a session with one tempo. Clips stay where they are in time. The tempo and the key are separate undo steps.</p>
+      <p class="note">After a sort: Ask pops up the tempo and key the stems say, with ½×, 2× and the other keys to choose from, whenever they differ from the session's (not again for an answer you turned down); Always sets them, only until Auto Sort has set a song in the session (running Detect key first if no stem has chords) and skips an uncertain tempo. New Mix has its own option. Apply sets the tempo only in a session with one tempo. Clips stay where they are in time. The tempo and the key are separate undo steps.</p>
 
       <h3>Import</h3>
       <label>Bring files in <select id="method"><option value="direct">directly (faster; LUNA still analyzes each file)</option><option value="luna">through LUNA's import (LUNA also labels and colors new files)</option></select></label>
@@ -214,7 +209,7 @@
         <label>Never raise more than <input type="number" id="gainMaxBoost" min="0" max="40" step="1"> dB</label>
         <button id="gainReset">Reset targets</button>
       </div>
-      <p class="note">Measured by Auto Sort from each WAV or AIFF as it comes in (after a stereo conversion, or per side of a pair kept as two monos), then set after the sort, when each stem's category is known. Loudness is ITU BS.1770 (what LUFS meters show). The peak limit applies to loudness targets. Reference mixes, silent stems and files Auto Sort can't read (MP3 and the like) are left alone. One undo step; a list of every change pops up after the import. New Mix has its own switch.</p>
+      <p class="note">Measured by Auto Sort from each WAV or AIFF as it comes in (after a stereo conversion, or per side of a pair kept as two monos), then set after the sort, when each stem's category is known. Loudness is ITU BS.1770 (what LUFS meters show). The peak limit applies to loudness targets. Reference mixes, silent stems and files Auto Sort can't read (MP3 and the like) are left alone. One undo step; a list of every change pops up after the import. This switch also covers New Mix. Stems dragged straight onto LUNA's timeline aren't measured (LUNA doesn't tell Add Ons where their files are): bring stems in with the Import tab, or drop them on this window.</p>
 
       <h3>Stereo and mono</h3>
       <p class="note">Each stereo file is checked by comparing its left, right and difference levels with −80 dBFS. True stereo is never converted.</p>
@@ -294,6 +289,15 @@
       <div id="busyStep"></div>
       <div id="busyDetail"></div>
       <div id="busyHint"></div>
+    </div>
+  </div>
+  <!-- After a sort (Settings > Song: Ask): the Song bar's controls move in here while it's open. -->
+  <div id="songDialog" hidden role="dialog" aria-modal="true" aria-labelledby="songDialogTitle">
+    <div class="card wide">
+      <div id="songDialogTitle">Set the session's tempo and key?</div>
+      <div id="songDialogText"></div>
+      <div id="songDialogBody"></div>
+      <div class="row"><span class="note">Settings &gt; Song decides when this asks.</span><span class="spacer"></span><button id="songDialogNo">Not now</button></div>
     </div>
   </div>
   <div id="notice" hidden role="alertdialog" aria-labelledby="noticeTitle">

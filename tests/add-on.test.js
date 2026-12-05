@@ -863,3 +863,20 @@ describe('reference mixes', () => {
     expect(logic.cleanName('Kick Master.wav')).toBe('Kick');
   });
 });
+
+describe('the mix\'s artist and song, saved in the session', () => {
+  it('round-trips, keeps a value when the other is empty, and feeds name cleanup', async () => {
+    const engine = new Luna.MockEngine();
+    engine.addSession('abc', { name: 'Demo', tracks: ['t1'] });
+    await engine.settled();
+    const luna = await Luna.connect({ port_: engine.port() });
+    const session = await luna.session();
+    await session.ready();
+    expect(await logic.mixInfo(session)).toEqual({ artist: '', song: '' });
+    await logic.rememberMixInfo(session, { artist: 'Ahlstrom', song: 'Night Drive' });
+    await logic.rememberMixInfo(session, { artist: '', song: 'Night Drive v2' });
+    const info = await logic.mixInfo(session);
+    expect(info).toEqual({ artist: 'Ahlstrom', song: 'Night Drive v2' });
+    expect(logic.cleanName('Night Drive v2 - Snare 2_bounce.wav', info)).toBe('Snare 2');
+  });
+});

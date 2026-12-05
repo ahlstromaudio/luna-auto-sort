@@ -300,12 +300,9 @@ button.learn-dismiss { height: 18px; padding: 0 4px; background: none; border: 0
 #song summary { cursor: pointer; color: var(--luna-list-color-text-header); list-style-position: inside; }
 #song summary::marker { color: var(--text-3); }
 #songSummary { margin-left: 6px; color: var(--amber); }
-#song .song-body { padding-top: 6px; }
-#song .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
-#song .lbl { width: 44px; color: var(--label); }
-#songOffer { padding: 4px 6px; border: 1px solid var(--action-stroke); border-radius: 3px; background: var(--luna-list-tools-toggle-selected); }
-#songOffer[hidden] { display: none; }
-#songOfferText { color: var(--blue-text); flex: 1 1 auto; }
+.song-body { padding-top: 6px; }
+.song-body .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+.song-body .lbl { width: 44px; color: var(--label); }
 #songBpm { width: 78px; color: var(--amber); }
 #songKey { color: var(--amber); }
 #songHalf, #songDouble { padding: 0 8px; }
@@ -391,7 +388,7 @@ label.stack { flex-direction: column; align-items: stretch; gap: 4px; text-align
 
 /* ---- Dialogs: working overlay and the after-import notice (no kit pattern) -------------------- */
 
-#busy, #notice {
+#busy, #notice, #songDialog {
   position: fixed;
   inset: 0;
   display: flex;
@@ -401,6 +398,7 @@ label.stack { flex-direction: column; align-items: stretch; gap: 4px; text-align
 }
 #busy { z-index: 50; }
 #notice { z-index: 60; }
+#songDialog { z-index: 45; } /* under the working overlay, so Detect key's progress shows over it */
 .card {
   width: min(420px, 88vw);
   display: flex;
@@ -432,6 +430,16 @@ label.stack { flex-direction: column; align-items: stretch; gap: 4px; text-align
 #noticeBody p { margin: 0 0 4px; font-weight: 400; color: var(--text-2); }
 #noticeBody ul { margin: 0 0 10px; padding-left: 18px; color: var(--text); }
 #notice .row { display: flex; gap: 6px; justify-content: flex-end; }
+
+/* The Song pop-up: the Song bar's controls, in a wider card. */
+.card.wide { width: min(640px, 94vw); max-height: 88vh; }
+#songDialogTitle { font-size: 13px; color: var(--luna-list-color-text-title); }
+#songDialogText { font-weight: 400; color: var(--text-2); line-height: 1.4; }
+#songDialogBody { overflow: auto; min-height: 0; }
+#songDialogBody .song-body { padding-top: 0; }
+#songDialogBody #songStems { max-height: 30vh; display: block; overflow: auto; }
+#songDialog > .card > .row { display: flex; align-items: center; gap: 6px; }
+#songDialog .spacer { flex: 1; }
 
 /* Scrollbars that sit on the dark body. */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

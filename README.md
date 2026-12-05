@@ -50,7 +50,7 @@ a missing stem stands out.
 
 ## Gain staging
 
-Off by default (Settings > **Gain staging**, and a New Mix switch). Auto Sort measures every
+Off by default (Settings > **Gain staging**; New Mix's checkbox is the same switch). Auto Sort measures every
 WAV and AIFF as it comes in, as it will sound in the session (a fake stereo file after its sum
 to mono, each side of a pair kept as two monos alone), and after the sort sets each stem's clip
 gain so it meets its category's target:
@@ -63,7 +63,9 @@ gain so it meets its category's target:
 
 It never raises a stem more than 12 dB (a setting). Reference mixes, silent stems and files it
 can't read (MP3 and the like) are left alone. All clip gains are one undo step, and a list
-pops up with each stem's level before, the gain, and the level after.
+pops up with each stem's level before, the gain, and the level after. Stems dragged straight
+onto LUNA's timeline aren't measured (LUNA doesn't tell Add Ons where their files are): bring
+them in with the Import tab or by dropping them on Auto Sort's window.
 
 ## Import tab
 
@@ -191,11 +193,13 @@ show what LUNA's detection and analysis hold for each track, as text to copy.
   edit by default; pick the attributes in Settings). A group already named like the folder
   gets the new tracks added.
 - **Clean up names…** on the Tracks tab lists every change before it happens: track numbers,
-  bounce words (bounce, stem, export, print…), "120bpm", the song and artist if you type them,
+  bounce words (bounce, stem, export, print…), "120bpm", the song and artist (filled in for a
+  session New Mix made),
   and all-caps or all-lower names put in title case (BGV, DBL, OH and the like stay in capitals).
   Untick any you want to keep, then Rename. It works on the selected tracks, or all of them.
-  Settings can also clean up imported stems automatically, and New Mix does it with the song
-  and artist from its form. Each rename is its own undo step.
+  Imported stems are cleaned up automatically (one switch in Settings and on New Mix). New Mix
+  saves the song and artist in the session, so stems you import later are cleaned the same way.
+  Each rename is its own undo step.
 
 ## Song tempo and key
 
@@ -216,11 +220,12 @@ analysis of your stems. Its summary shows even while it's closed, for example "1
   per stem). A clip you stretched yourself follows the new tempo, and Apply says so. The tempo is only set in a
   session with one tempo; a tempo map with changes is left alone. The tempo and the key are
   separate undo steps.
-- **After a sort** (Settings > Song: Ask, Always or Never; Ask by default): the first sort in a
-  session that Auto Sort hasn't set a song in opens the Song bar with "The stems say 100 BPM
-  and G minor. Set the session to that?" and an Apply button. Always sets it without asking
-  (running Detect key first if no stem has chords, and skipping an uncertain tempo). New Mix
-  has its own choice.
+- **After a sort** (Settings > Song: Ask, Always or Never; Ask by default): when the stems'
+  tempo or key differs from the session's, a pop-up asks "Set the session's tempo and key?"
+  with the Song bar's controls in it: ½× and 2×, the other keys, Detect key, and Apply (both,
+  tempo only or key only). Not now won't ask again for the same answer. Always sets them
+  without asking, once (running Detect key first if no stem has chords, and skipping an
+  uncertain tempo). New Mix's "estimate, then let me check" opens the same pop-up when it's done.
 
 ## Presets
 
