@@ -238,10 +238,11 @@ describe('gain staging', () => {
     expect(by('Vox FX')[0].skip).toBe('silent');
 
     engine.transactions.length = 0;
-    const n = await I.applyGain(session, plan);
+    const { clips: n, missed } = await I.applyGain(session, plan);
     await engine.settled();
     expect(engine.transactions).toEqual(['begin', 'commit']);
     expect(n).toBe(4);
+    expect(missed).toEqual([]);
     const gainOf = (id) => session.playlistFor(session.tracks.byId(id)).clips.items[0].gain.value;
     expect(gainOf(by('Kick')[0].trackId)).toBe(3);
     expect(gainOf(by('Gtr')[1].trackId) ?? 0).toBe(0);
@@ -257,4 +258,33 @@ describe('gain staging', () => {
       S.levelsFor = orig;
     }
   });
+});
+
+describe('gain staging on a session open for a while', () => {
+  it("re-reads a playlist list that doesn't know the new track's playlist yet", async () => {
+    const { engine, session } = await connected();
+    const items = await I.analyze(['/stems/Kick.wav'], { read });
+    const { tracks } = await I.run(session, items, { method: 'direct', read, startTick: 0 });
+    await engine.settled();
+    // As in LUNA: the cached lists answer without the new playlist until they're read again.
+    const real = session.playlistFor.bind(session);
+    let reloaded = false;
+    const reload = session.playlists.reload.bind(session.playlists);
+    session.playlists.reload = async () => { reloaded = true; return reload(); };
+    session.playlistFor = (t) => (reloaded ? real(t) : undefined);
+    const plan = [{ trackId: tracks[0].trackId, name: 'Kick', gain: -4 }];
+    const r = await I.applyGain(session, plan, { waitMs: 3000 });
+    await engine.settled();
+    expect(r).toEqual({ clips: 1, missed: [] });
+    expect(real(session.tracks.byId(tracks[0].trackId)).clips.items[0].gain.value).toBe(-4);
+  }, 30000);
+
+  it('names a track whose clips never show, and sets nothing for it', async () => {
+    const { engine, session } = await connected();
+    await session.newTrack({ name: 'Empty' });
+    await engine.settled();
+    const t = session.tracks.items.find((x) => x.name.value === 'Empty');
+    const r = await I.applyGain(session, [{ trackId: t.id, name: 'Empty', gain: 3 }], { waitMs: 600 });
+    expect(r).toEqual({ clips: 0, missed: ['Empty'] });
+  }, 30000);
 });

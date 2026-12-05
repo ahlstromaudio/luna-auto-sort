@@ -160,24 +160,52 @@ const StemImport = {
   },
 
   /**
-   * Set the clip gain of every clip on each planned track, as one undo step ("Auto Sort: gain
-   * staging"). Tracks gone from the session are skipped. -> the number of clips changed.
+   * The audio clips on a track, read fresh. The SDK's `load()` reads a collection once and then
+   * answers from that copy, so a playlist or clip list read before this import (a session open
+   * for a while) can lack the new track's playlist or clips. Re-read until they show, or `waitMs`.
    */
-  async applyGain(session, plan) {
+  async clipsOn(session, trackId, { waitMs = 8000 } = {}) {
+    const until = Date.now() + waitMs;
+    for (let first = true; ; first = false) {
+      if (!first) {
+        await session.tracks.reload?.();
+        await session.playlists.reload?.();
+      }
+      await session.tracks.membersReady?.();
+      await session.playlists.membersReady?.();
+      const track = session.tracks.byId(trackId);
+      const lane = track && session.playlistFor(track);
+      if (lane) {
+        await (first ? lane.clips.load?.() : lane.clips.reload?.());
+        await lane.clips.membersReady?.();
+        const clips = lane.clips.items.filter((c) => (c.clipType.value ?? 'audio') === 'audio');
+        if (clips.length) return clips;
+      }
+      if (!track || Date.now() >= until) return [];
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  },
+
+  /**
+   * Set the clip gain of every clip on each planned track, as one undo step ("Auto Sort: gain
+   * staging"). -> { clips: how many clips changed, missed: [names of tracks whose clips couldn't
+   * be found] }.
+   */
+  async applyGain(session, plan, { waitMs = 8000 } = {}) {
     const todo = [];
+    const missed = [];
     for (const p of plan) {
       if (p.skip || !p.gain) continue;
-      const track = session.tracks.byId(p.trackId);
-      const lane = track && session.playlistFor(track);
-      if (!lane) continue;
-      await lane.clips.load?.();
-      for (const c of lane.clips.items) if ((c.clipType.value ?? 'audio') === 'audio') todo.push([c, p.gain]);
+      const clips = await StemImport.clipsOn(session, p.trackId, { waitMs });
+      if (!clips.length) missed.push(p.name);
+      for (const c of clips) todo.push([c, p.gain]);
     }
-    if (!todo.length) return 0;
-    await session.transaction('Auto Sort: gain staging', async () => {
-      for (const [c, db] of todo) await c.gain.set(db);
-    });
-    return todo.length;
+    if (todo.length) {
+      await session.transaction('Auto Sort: gain staging', async () => {
+        for (const [c, db] of todo) await c.gain.set(db);
+      });
+    }
+    return { clips: todo.length, missed };
   },
 
   silentTracks(tracks) {

@@ -1095,8 +1095,10 @@ async function gainStage(tracks = lastImportTracks, onStatus = importStatus) {
   const plan = StemImport.gainPlan(live, { categoryOf: (id) => saved[id] ?? cats[id] ?? null, mode: g.mode, targets: gainTargets(g.mode), ceiling: g.ceiling, maxBoost: g.maxBoost });
   for (const p of plan) p.name = session.tracks.byId(p.trackId)?.name.value || p.name;
   try {
-    const changed = await StemImport.applyGain(session, plan);
-    return { plan, mode: g.mode, changed };
+    const { clips, missed } = await StemImport.applyGain(session, plan);
+    // Tracks whose clips never showed keep their gain at 0: list them, not as done.
+    for (const p of plan) if (!p.skip && missed.includes(p.name)) p.skip = 'no clips';
+    return { plan, mode: g.mode, changed: clips, missed };
   } catch (e) {
     return { plan, mode: g.mode, error: e.message };
   }
@@ -1867,7 +1869,8 @@ function warnAfterImport({ silent = [], rateOff = null, gain = null } = {}) {
   const quiet = live(silent);
   const odd = live(rateOff?.tracks);
   const staged = live(gain?.plan).filter((p) => !p.skip);
-  if (!quiet.length && !odd.length && !staged.length) return;
+  const unreached = live(gain?.plan).filter((p) => p.skip === 'no clips');
+  if (!quiet.length && !odd.length && !staged.length && !unreached.length) return;
   const body = $('noticeBody');
   body.innerHTML = '';
   const section = (text, items) => {
@@ -1884,11 +1887,11 @@ function warnAfterImport({ silent = [], rateOff = null, gain = null } = {}) {
   const one = (list) => list.length === 1;
   if (quiet.length) section(`${one(quiet) ? 'This file was' : 'These files were'} silent from start to end (below −80 dBFS), so ${one(quiet) ? 'it was' : 'they were'} probably bounced empty. ${one(quiet) ? "It's" : "They're"} in the session anyway:`, quiet);
   if (odd.length) section(`${one(odd) ? 'This stem has' : 'These stems have'} a different sample rate from the session's ${khz(rateOff.rate)}. Check how LUNA brought ${one(odd) ? 'it' : 'them'} in, or ask for files at ${khz(rateOff.rate)}:`, odd);
-  if (staged.length) gainSection(body, gain.mode, staged, live(gain.plan).filter((p) => p.skip && p.skip !== 'silent'));
-  $('noticeTitle').textContent = [quiet.length ? `${plural(quiet.length, 'stem')} with no audio` : '', odd.length ? `${plural(odd.length, 'stem')} at another sample rate` : '', staged.length ? `Clip gain set on ${plural(staged.filter((p) => p.gain).length, 'stem')}` : ''].filter(Boolean).join(', ');
+  if (staged.length || unreached.length) gainSection(body, gain.mode, staged, live(gain.plan).filter((p) => p.skip && p.skip !== 'silent'));
+  $('noticeTitle').textContent = [quiet.length ? `${plural(quiet.length, 'stem')} with no audio` : '', odd.length ? `${plural(odd.length, 'stem')} at another sample rate` : '', staged.length ? `Clip gain set on ${plural(staged.filter((p) => p.gain).length, 'stem')}` : '', unreached.length ? `no gain on ${plural(unreached.length, 'stem')}` : ''].filter(Boolean).join(', ');
   const list = [...quiet, ...odd];
   $('noticeSelect').hidden = !list.length;
-  $('noticeTitle').classList.toggle('info', !list.length); // only a gain list: news, not a warning
+  $('noticeTitle').classList.toggle('info', !list.length && !unreached.length); // only a gain list: news, not a warning
   const close = () => { $('notice').hidden = true; };
   $('noticeOk').onclick = close;
   $('noticeSelect').onclick = async () => {
@@ -1910,6 +1913,10 @@ function gainSection(body, mode, staged, skipped) {
   const f = (x) => (Number.isFinite(x) ? x.toFixed(1) : '—');
   const p = document.createElement('p');
   p.textContent = `Clip gain from each stem's ${mode === 'peak' ? 'peak' : 'loudness'} to its category's target (${unit}; Settings > Gain staging). One undo step:`;
+  if (!staged.length) {
+    body.append(p);
+    p.textContent = 'No clip gain was set:';
+  }
   const table = document.createElement('table');
   table.className = 'gain';
   table.innerHTML = '<thead><tr><th>Stem</th><th>Before</th><th>Gain</th><th>After</th></tr></thead>';
@@ -1926,10 +1933,10 @@ function gainSection(body, mode, staged, skipped) {
     tb.appendChild(tr);
   }
   table.appendChild(tb);
-  body.append(p, table);
+  if (staged.length) body.append(p, table);
   if (skipped.length) {
     const s = document.createElement('p');
-    const reason = { reference: 'reference mix', unmeasured: "couldn't be read (MP3 or similar)", 'no target': 'no target' };
+    const reason = { reference: 'reference mix', unmeasured: "couldn't be read (MP3 or similar)", 'no target': 'no target', 'no clips': "its clip wasn't found in LUNA, so no gain was set" };
     s.textContent = `Left as they were: ${skipped.map((x) => `${x.name} (${reason[x.skip] ?? x.skip})`).join(', ')}.`;
     body.appendChild(s);
   }

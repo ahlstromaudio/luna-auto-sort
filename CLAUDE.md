@@ -23,6 +23,8 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
 
 **Connor's LUNA test (2026-12-05):** late arrivals landed right; gain staging worked on New Mix but not on stems imported later; the Ask step was unclear and the Song bar didn't open; Clean up names didn't clean stems imported later. Fixed 2026-12-05 (below, not yet re-tried in LUNA): gain staging and name cleanup are each **one switch** shared by New Mix and the Import tab (New Mix used to have its own, which is why later imports skipped them); New Mix saves the artist and song in the session (`rememberMixInfo`), which later imports and the Tracks tab's Clean up names use; Ask is now a **pop-up** holding the Song bar's controls.
 
+**Second retest (Connor, 2026-12-05):** the tempo/key pop-up works. Gain staging on Import-tab stems still set nothing (the pop-up listed the gains; the clips stayed at 0 dB), while New Mix's stems got theirs. Cause: the SDK's `Collection.load()` reads once and answers from that copy afterwards, so in a session open for a while `applyGain` found no playlist or no clips for the new tracks and skipped them without a word. Fixed (`StemImport.clipsOn`, below), not yet re-tried in LUNA.
+
 **Built 2026-12-04 (after the UI restyle):** late arrivals among a folder's stems, tempo and key after a sort (Ask/Always/Never), gain staging on import (Auto Sort's own BS.1770 measurement, not LUNA's `loudness` analysis, so no LUNA check was needed first). See "How it works" and Verify items 23 to 25.
 
 **Next (planned with Connor, 2026-12-04)**, in order (2 to 4 now built):
@@ -52,7 +54,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 250 passing
+   npm test                                  # expect 252 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
@@ -154,7 +156,7 @@ A rule is `{ category?, keywords?, color?, dest }`, and every condition it sets 
 **Gain staging** (2026-12-04, ideas 1 and 11; Settings > Gain staging, `settings.gain` = `{ enabled: false, mode: 'loudness'|'peak', targets: { loudness: {}, peak: {} } (user's changes over `StemLogic.GAIN_TARGETS`), ceiling: -1, maxBoost: 12 }`; New Mix's checkbox `nmGain` is the same `enabled` (2026-12-05; an old `newMix.gain` on carries over). Only stems that come in through Auto Sort (Import tab, drops on its window, New Mix) are measured: `AudioSource` has no file path, so stems dragged onto LUNA's timeline can't be read; LUNA's `loudness` analysis could cover them later):
 - Measured by Auto Sort, not LUNA: `StemLogic.levelStats(decoded)` in `analyze` (one pass: K-weighting biquads from libebur128's formulas for any rate, K-weighted energy per 100 ms step per channel and for (L+R)/2, sample peaks). Items carry `levels` (`pairStats` for pairs). `levelsFor(stats, action, side)` gives `{ lufs, peakDb }` for what is imported (keep, sum, left, right, stereo = mono ×2, merge, one side of a split pair): 400 ms blocks every 100 ms, gates −70 LUFS and −10 LU. Tests: a full-scale 997 Hz sine in one channel = −3.01 LUFS at 44.1/48/96 kHz.
 - `gainFor(levels, target, { mode, ceiling, maxBoost, maxCut: 30 })`: loudness never puts the peak over the ceiling; limits reported (`ceiling`/`boost`/`cut`); under 0.1 dB is 0.
-- `run()` tracks now carry `side` for a pair kept as two monos. `StemImport.gainPlan(tracks, { categoryOf, mode, targets, ceiling, maxBoost })` skips `refs`, silent and unmeasured (MP3) stems; `applyGain` sets `clip.gain` (dB, absolute) on every audio clip of those tracks in **one transaction** ("Auto Sort: gain staging"; passes with `holdBatchPushes`).
+- `run()` tracks now carry `side` for a pair kept as two monos. `StemImport.gainPlan(tracks, { categoryOf, mode, targets, ceiling, maxBoost })` skips `refs`, silent and unmeasured (MP3) stems; `applyGain` sets `clip.gain` (dB, absolute) on every audio clip of those tracks in **one transaction** ("Auto Sort: gain staging"; passes with `holdBatchPushes`) and returns `{ clips, missed }`. It finds clips with `clipsOn(session, trackId, { waitMs: 8000 })`: `membersReady()` on tracks and playlists, then the lane's clips; when none show, `reload()` tracks, playlists and the lane's clips every 250 ms until they do (**never trust `load()` for something made after the first read**). A track still without clips gets `skip: 'no clips'` and the pop-up says no gain was set on it (warning title).
 - Runs after the sort (categories known): `runImport` after its sort, New Mix inside its sort step (`lastImportTracks` from `importStems`). The after-import pop-up (`warnAfterImport({ silent, rateOff, gain })`) gets a before/gain/after table (`gainSection`); a gain-only pop-up has a neutral title and no "Select them" button.
 - LUNA's own `loudness` analysis (fact 205) is still unread; it could cover MP3s later.
 
@@ -252,6 +254,7 @@ HTML-dropped `File`s (browser only) have no path, so they are always uploaded.
 - `luna.sessions.createFromTemplate` in the mock doesn't focus the new session; New Mix sets `sessions.focusedUid` itself. The mock copies a template's tracks but not its folders.
 - **Clip uids aren't unique across tracks** (the mock's are all `take1`). Key clips by `clip.path`. In the mock, `extract_chords` with a bare `clip_uid` finds the first clip with that uid, so a probe of Detect key on the analysis fixture runs on the wrong track and its job waits for a track that never finishes. Hence `timeoutMs` on `detect`.
 
+- **`Collection.load()` is once-only**: it caches the first read. To see playlists or clips made after that read (a track imported into a session open for a while), use `reload()` (seen 2026-12-05: gain staging found no clips on Import-tab stems).
 - `luna.preferences.context(name)` is shared by every Add On; `get`/`set` are async. Settings load from web storage first, then preferences win once connected, so `bindControls()` runs twice (keep it idempotent; `Luna.onPathDrop` is guarded).
 - The SDK refuses request paths containing whitespace. Give mock tracks space-free ids and set names separately.
 
@@ -370,7 +373,7 @@ Use the `verify-add-on` skill. In order:
 23. Late arrivals: import a "Snare 2" into a session whose Drums folder already has Kick, Snare, OH: does it land right after Snare, as one undo step, with nothing else moving? Does a template's own aux track in the folder stay on top?
 24. Tempo and key after a sort: does the pop-up appear after a sort when the stems differ from the session (also in a New Mix session), not again after Not now, and close after Apply? Do ½×, 2×, the key list and Detect key work inside it? With Always, does it set tempo and key without a prompt?
 26. Name cleanup and gain staging on stems imported into a New Mix session later: are "Artist_Song_" prefixes removed, and do the clip gains land?
-25. Gain staging: do the clip gains land as one undo step, and does LUNA's own loudness meter on a stem read close to its target? Does `clip.gain.set` inside a transaction work in real LUNA (mock only so far)? Does a convert-swap track (LUNA route) get its gain?
+25. Gain staging: on stems imported with the Import tab into a session open for a while, do the clip gains now land (the 2026-12-05 retest showed 0 dB)? Do they land as one undo step, and does LUNA's own loudness meter on a stem read close to its target? Does `clip.gain.set` inside a transaction work in real LUNA (mock only so far)? Does a convert-swap track (LUNA route) get its gain?
 
 ## Conventions
 
