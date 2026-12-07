@@ -1,4 +1,4 @@
-// Auto Sort: engine logic with no DOM, so tests can run it against Luna.MockEngine.
+// Session Prep: engine logic with no DOM, so tests can run it against Luna.MockEngine.
 //
 // A track is first classified into a category (Drums, Vocals, ...):
 //   1. a category you set (or a sort set), saved in the session, so it survives recoloring;
@@ -445,7 +445,7 @@ const AddOnLogic = {
 
   /**
    * Words in a track name worth learning as a keyword, best first (at most `max`): not a number,
-   * not 1-2 letters, not a word Auto Sort already reads (an instrument or descriptor from the name
+   * not 1-2 letters, not a word Session Prep already reads (an instrument or descriptor from the name
    * and sub-type rules, a bounce word, a song section, LEARN_SKIP). Words that fewer of `otherNames` use come
    * first, so "Little Diddys" offers "diddys" before "little" when other tracks say "little".
    */
@@ -884,7 +884,7 @@ const AddOnLogic = {
   /**
    * Run a plan. Missing folders are created first, each its own undo step: LUNA holds back
    * new folders inside a transaction, so they can't be made and filled in one. Then every
-   * move happens in a single undo step ("Auto Sort"). Tracks go after whatever the folder
+   * move happens in a single undo step ("Session Prep"). Tracks go after whatever the folder
    * already holds, so a template's own tracks keep their place. With `colorTracks`, each
    * moved track also takes its folder's color, in the same undo step. With `trackOrder` (from
    * parseTrackOrder) and `sectionOrder` (parseSectionOrder), the tracks moved into each folder
@@ -908,7 +908,7 @@ const AddOnLogic = {
       g.folder = AddOnLogic.resolvePath(session, g.dest);
       if (g.folder) continue;
       g.folder = await AddOnLogic.ensurePath(session, g.dest, { folderMode, colorFolders, created });
-      // A reference folder Auto Sort just made starts muted, so a rough mix never plays along.
+      // A reference folder Session Prep just made starts muted, so a rough mix never plays along.
       if (g.reference && muteNewReference) {
         await g.folder.loadStrip?.();
         await g.folder.mute.real.set(true);
@@ -927,7 +927,7 @@ const AddOnLogic = {
     }
 
     let recolored = 0;
-    await session.transaction('Auto Sort', async () => {
+    await session.transaction('Session Prep', async () => {
       for (const g of groups.values()) {
         // One move per track, each after the one before, so the order holds whatever order
         // LUNA would give a batch. The undo step is still one: the transaction's.
@@ -963,14 +963,14 @@ const AddOnLogic = {
       if (typeof color === 'number' && t.color.value >>> 0 !== color >>> 0) changes.push([t, color]);
     }
     if (!changes.length) return [];
-    await session.transaction('Auto Sort: match folder colors', async () => {
+    await session.transaction('Session Prep: match folder colors', async () => {
       for (const [t, color] of changes) await t.color.set(color);
     });
     return changes.map(([t]) => t.id);
   },
 
   /** Set tracks' colors as one undo step: [[trackId, color], ...]. */
-  async recolor(session, pairs, label = 'Auto Sort: recolor') {
+  async recolor(session, pairs, label = 'Session Prep: recolor') {
     const todo = pairs
       .map(([id, color]) => [session.tracks.byId(id), color])
       .filter(([t, color]) => t && typeof color === 'number' && t.color.value >>> 0 !== color >>> 0);

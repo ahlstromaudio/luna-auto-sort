@@ -1,4 +1,4 @@
-// Auto Sort: the stem importer's LUNA side. Finds and reads files, analyzes them with
+// Session Prep: the stem importer's LUNA side. Finds and reads files, analyzes them with
 // StemLogic, and brings them into the session.
 //
 // Two ways in:
@@ -187,7 +187,7 @@ const StemImport = {
   },
 
   /**
-   * Measure tracks that came in without Auto Sort's importer (LUNA's File > Import, a drag onto
+   * Measure tracks that came in without Session Prep's importer (LUNA's File > Import, a drag onto
    * the timeline), from the session's own copy of each file (`<package>/audio/<uid>.wav`,
    * `session.sourcePath`, EVIDENCE fact 239), which LUNA serves to an Add On like any audio
    * file. -> [{ item: { name, levels, action: 'keep' }, trackId, skip? }] for gainPlan; a
@@ -260,7 +260,7 @@ const StemImport = {
   },
 
   /**
-   * Set the clip gain of every clip on each planned track, as one undo step ("Auto Sort: gain
+   * Set the clip gain of every clip on each planned track, as one undo step ("Session Prep: gain
    * staging"). -> { clips: how many clips changed, missed: [names of tracks whose clips couldn't
    * be found] }.
    *
@@ -282,7 +282,7 @@ const StemImport = {
       for (const c of clips) todo.push([c, p.gain]);
     }
     if (todo.length) {
-      await session.transaction('Auto Sort: gain staging', async () => {
+      await session.transaction('Session Prep: gain staging', async () => {
         for (const [c, db] of todo) await raw.set(`${c.path}/controls/gain/value`, db);
       });
     }

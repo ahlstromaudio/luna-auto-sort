@@ -1,8 +1,8 @@
-// Auto Sort: New Mix. A new session from a mix template, with stems imported, sorted, and the
+// Session Prep: New Mix. A new session from a mix template, with stems imported, sorted, and the
 // song's tempo and key set, as one run of steps. No DOM.
 //
 // The run drives LUNA for the session itself (save the open one, create from the template,
-// focus it, save the new one). The work Auto Sort already does elsewhere (import, waiting for
+// focus it, save the new one). The work Session Prep already does elsewhere (import, waiting for
 // LUNA's detection, sorting, tempo and key) comes in as `hooks` from main.js, so New Mix and
 // the other tabs behave the same.
 
@@ -28,7 +28,7 @@
   }
 
   /**
-   * Templates for the picker: Auto Sort's (tagged `auto-sort`) first, then the rest, each by
+   * Templates for the picker: Session Prep's (tagged `auto-sort`) first, then the rest, each by
    * name. The default (starred) one is marked. Rows are `workspace.templates()` rows.
    */
   function sortTemplates(rows, { defaultUid = null } = {}) {
@@ -86,7 +86,7 @@
   const STEPS = [
     ['saveOpen', 'Save the open session'],
     ['create', 'Create the session from the template'],
-    ['bind', 'Open it in Auto Sort'],
+    ['bind', 'Open it in Session Prep'],
     ['import', 'Import stems'],
     ['detect', "Wait for LUNA's analysis"],
     ['sort', 'Sort into folders'],
@@ -273,7 +273,7 @@
         await session.buses.membersReady?.(); // folders listed but not yet read have no folder mode
         await session.tracks.membersReady?.();
         state.targets = leafFolders(session);
-        const folders = state.targets.length ? `${state.targets.length} template folders` : 'The template has no folders; Auto Sort makes them as it sorts';
+        const folders = state.targets.length ? `${state.targets.length} template folders` : 'The template has no folders; Session Prep makes them as it sorts';
         return typeof note === 'string' && note ? `${folders}. ${note}` : folders;
       });
 

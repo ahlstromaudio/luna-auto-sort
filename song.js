@@ -1,4 +1,4 @@
-// Auto Sort: the song's tempo and key from LUNA's analysis of its stems. Pure functions, no
+// Session Prep: the song's tempo and key from LUNA's analysis of its stems. Pure functions, no
 // DOM, no LUNA calls: analysis.js gathers the inputs, main.js applies the answer.
 //
 // Built on what LUNA 3.1.2 measurably gives (CLAUDE.md "LUNA's analysis, as measured"):
@@ -371,7 +371,7 @@
 
   /**
    * What a sort could set, from the estimate and the session now: { bpm, key } (either may be
-   * null), or null when there's nothing to offer. Nothing once Auto Sort has applied a song to
+   * null), or null when there's nothing to offer. Nothing once Session Prep has applied a song to
    * this session (`applied`), and nothing it can't stand behind: an uncertain tempo, a session
    * with a built tempo map (more than one event), or a value the session already has.
    * `tempo` from estimateTempo, `key` from estimateKey, `now` from SongSession.current.

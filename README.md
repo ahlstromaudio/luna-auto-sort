@@ -1,8 +1,9 @@
-# Auto Sort
+# Session Prep
 
-A LUNA Add On by Ahlstrom Audio, for Universal Audio's LUNA (3.1.2 or newer).
+A LUNA Add On by Ahlstrom Audio, for Universal Audio's LUNA (3.1.2 or newer). Formerly
+**Auto Sort**: an update keeps your settings, presets and what it saved in your sessions.
 
-![Auto Sort's Tracks tab: stems sorted into a mix template's buses, with the song's tempo and key](screenshot.png)
+![Session Prep's Tracks tab: stems sorted into a mix template's buses, with the song's tempo and key](screenshot.png)
 
 A LUNA Add On that files tracks into folders. Each track gets a category (Drums, Vocals, ...),
 from a track name that names the instrument, LUNA's own instrument detection, a learned LUNA
@@ -42,7 +43,7 @@ Open it from LUNA's **Add Ons** menu.
 Starts a mix in one go: a new session from your mix template, with the stems imported,
 sorted into the template's folders, the tempo and key set, and the session saved.
 
-1. **Template**: your templates, with the ones tagged for Auto Sort first. "Use with Auto Sort"
+1. **Template**: your templates, with the ones tagged for Session Prep first. "Use with Session Prep"
    tags one; "☆ Default" preselects it every time (it lights up, "★ Default", while the
    chosen template is the default). Each template can have a **sorting preset attached**:
    picking the template switches the preset (the menu at the top too).
@@ -66,7 +67,7 @@ a missing stem stands out.
 
 ## Gain staging
 
-Off by default (Settings > **Gain staging**; New Mix's checkbox is the same switch). Auto Sort measures every
+Off by default (Settings > **Gain staging**; New Mix's checkbox is the same switch). Session Prep measures every
 WAV and AIFF as it comes in, as it will sound in the session (a fake stereo file after its sum
 to mono, each side of a pair kept as two monos alone), and after the sort sets each stem's clip
 gain so it meets its category's target. Stems you bring in with LUNA's own import or a drag
@@ -85,7 +86,7 @@ It never raises a stem more than 12 dB (a setting). Reference mixes, silent stem
 can't read (MP3 and the like) are left alone. All clip gains are one undo step, and a list
 pops up with each stem's level before, the gain, and the level after. Stems dragged straight
 onto LUNA's timeline aren't measured (LUNA doesn't tell Add Ons where their files are): bring
-them in with the Import tab or by dropping them on Auto Sort's window.
+them in with the Import tab or by dropping them on Session Prep's window.
 
 ## Import tab
 
@@ -107,7 +108,7 @@ their sample rate and bit depth. FLAC, MP3 and other formats go in unanalyzed.
 **How files go in** (Settings > Import):
 
 - **Directly** (default): the add-on makes each track and places the clip itself. Fast and
-  predictable. LUNA still analyzes every new file (instrument, tempo), and Auto Sort reads
+  predictable. LUNA still analyzes every new file (instrument, tempo), and Session Prep reads
   that analysis, so detection works on this route too.
 - **Through LUNA's import**: each file goes through LUNA's own File > Import. On top of the
   file analysis, LUNA also labels and colors the track, but only for a file the session didn't
@@ -193,7 +194,7 @@ Each track's category comes from, first match wins:
 5. **A descriptor-only name** ("Acoustic", "Stab", "Amp").
 
 LUNA's label also picks a sub-folder: a track LUNA heard as "Acoustic Guitar" goes to a
-`Guitars/Acoustic` rule's folder whatever it's named. A label Auto Sort doesn't know appears
+`Guitars/Acoustic` rule's folder whatever it's named. A label Session Prep doesn't know appears
 under Settings > Troubleshooting with a category to pick.
 
 **Auto-sort new tracks** sorts a new track once LUNA is done with it: when every file it uses
@@ -234,7 +235,7 @@ analysis of your stems. Its summary shows even while it's closed, for example "1
   With no drums, the tempo is marked uncertain.
 - **Key**: LUNA doesn't find keys on import. **Detect key** runs LUNA's Detect Chords on up to
   three harmonic stems, in this order: bass, keys, guitars, synths, then strings, and estimates the key from the chords, weighted by
-  how long each one plays. Detect Chords writes LUNA's chord ruler. Auto Sort puts the ruler back
+  how long each one plays. Detect Chords writes LUNA's chord ruler. Session Prep puts the ruler back
   as it was unless Settings > Song says to keep the chords. Relative keys (C major and A minor)
   share their notes; when they're close, both are offered.
 - **Apply** sets the session's tempo and key. Stems keep their own speed and stay where they are in

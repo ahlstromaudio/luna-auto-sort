@@ -1,4 +1,4 @@
-// Auto Sort: DOM wiring. Connects to LUNA, follows the focused session, shows every track
+// Session Prep: DOM wiring. Connects to LUNA, follows the focused session, shows every track
 // grouped under the folder it will land in, edits categories and destinations for one or many
 // tracks, runs the sort, and edits presets.
 
@@ -98,7 +98,7 @@ let selected = new Set(); // selected track ids
 let anchor = null; // last clicked track, for Shift-click ranges
 let displayOrder = []; // track ids in the order the table shows them
 let learnFor = new Map(); // track id -> destination the user chose (here or by moving it in LUNA), to learn a keyword from
-let placed = new Map(); // track id -> folder id where Auto Sort last left it (or saw it), to notice moves made in LUNA
+let placed = new Map(); // track id -> folder id where Session Prep last left it (or saw it), to notice moves made in LUNA
 
 function say(text, kind = '') {
   const el = $('message');
@@ -427,7 +427,7 @@ async function setCategory(ids, categoryId) {
       return [r.id, typeof folder?.color.value === 'number' ? folder.color.value : L().categoryColor(categoryId, settings.colorMap)];
     });
     try {
-      await L().recolor(session, pairs, 'Auto Sort: set category');
+      await L().recolor(session, pairs, 'Session Prep: set category');
     } catch (e) {
       say(`Couldn't recolor: ${e.message}`, 'err');
     }
@@ -437,13 +437,13 @@ async function setCategory(ids, categoryId) {
 
 // ---- Learning keywords from corrections ---------------------------------------------------------
 // A track the user puts somewhere the rules don't (with the Destination menu, or by dragging it
-// to another folder in LUNA after Auto Sort placed it) gets "Learn:" buttons, one per word of its
+// to another folder in LUNA after Session Prep placed it) gets "Learn:" buttons, one per word of its
 // name worth remembering. A click adds that word to the preset (moving it out of any rule that
 // sent the track elsewhere). Nothing is learned without a click; Presets edits or removes it.
 
-/** Tracks moved to another folder in LUNA since Auto Sort last placed or saw them. */
+/** Tracks moved to another folder in LUNA since Session Prep last placed or saw them. */
 function noticeMovesInLuna() {
-  if (busy || importing || newMixRunning) return; // Auto Sort's own moves aren't corrections
+  if (busy || importing || newMixRunning) return; // Session Prep's own moves aren't corrections
   for (const t of session.tracks.items) {
     const now = t.folderUid.value ?? null;
     if (!placed.has(t.id)) {
@@ -685,7 +685,7 @@ function startTicking() {
     const ids = [...detector.pending.keys()];
     detector.remove(ids);
     $('autoStatus').textContent = st.timedOut ? `Sorted after ${settings.maxSec} s; ${plural(st.total - st.detected, 'track')} LUNA never finished with` : '';
-    // Stems LUNA brought in get the same name cleanup as Auto Sort's imports, before the sort
+    // Stems LUNA brought in get the same name cleanup as Session Prep's imports, before the sort
     // reads their names. Only tracks whose clips use a file: a template's aux tracks keep theirs.
     if (settings.cleanOnImport) {
       const stems = ids.filter((id) => session?.tracks.byId(id) && (tracker?.hasFiles?.(id) ?? true));
@@ -976,7 +976,7 @@ async function analyzeFiles(paths) {
 }
 
 // ---- Working overlay ------------------------------------------------------------------------
-// Covers the window while a long job runs, so it's clear Auto Sort is busy (and the window's
+// Covers the window while a long job runs, so it's clear Session Prep is busy (and the window's
 // controls can't start a second job). working({ title, step?, hint? }) opens or updates it,
 // working('text') sets the detail line, working(null) closes it.
 let busyState = null;
@@ -1167,7 +1167,7 @@ async function gainStage(tracks = lastImportTracks, onStatus = importStatus) {
   const g = gainSettings();
   let live = (tracks ?? []).filter((t) => session?.tracks.byId(t.trackId));
   if (!live.length) return null;
-  // Stems Auto Sort couldn't decode (MP3s) are measured from the session's copy, which LUNA
+  // Stems Session Prep couldn't decode (MP3s) are measured from the session's copy, which LUNA
   // keeps as WAV.
   const unread = live.filter((t) => !t.item?.levels && !t.side);
   if (unread.length) {
@@ -1191,7 +1191,7 @@ async function gainStage(tracks = lastImportTracks, onStatus = importStatus) {
 
 /**
  * Name cleanup for just-imported stems (`clean`: { artist?, song? }, else the ones New Mix
- * saved in this session), the same for Auto Sort's imports and stems LUNA brought in.
+ * saved in this session), the same for Session Prep's imports and stems LUNA brought in.
  */
 async function cleanImported(ids, clean = {}, onStatus = importStatus) {
   const info = await L().mixInfo(session).catch(() => ({ artist: '', song: '' }));
@@ -1458,7 +1458,7 @@ const refreshSongSoon = () => {
   songTimer = setTimeout(() => refreshSong(), 1000);
 };
 
-/** " · Applied 90 BPM, G minor on Dec 3": what Auto Sort last set in this session, if anything. */
+/** " · Applied 90 BPM, G minor on Dec 3": what Session Prep last set in this session, if anything. */
 function appliedText(a) {
   const what = [a?.tempo ? `${a.tempo} BPM` : null, a?.key ?? null].filter(Boolean).join(', ');
   if (!what) return '';
@@ -1636,7 +1636,7 @@ function closeSongDialog() {
  * After a sort that moved tracks, per Settings > Song:
  *   Ask: when the stems' tempo or key differs from the session's, pop up the Song controls to
  *        check (½×, 2×, another key) and apply. Not again for an offer turned down.
- *   Always: set them, once per session, and only until Auto Sort has set a song there.
+ *   Always: set them, once per session, and only until Session Prep has set a song there.
  */
 async function songAfterSort() {
   const mode = settings.songAfterSort ?? 'ask';
@@ -1802,7 +1802,7 @@ function renderNewMix() {
   $('nmStar').setAttribute('aria-pressed', String(isDefault));
   $('nmStar').title = isDefault ? 'This template is preselected every time. Click to stop.' : 'Preselect this template every time';
   $('nmTag').disabled = !t || t.tagged;
-  $('nmTag').textContent = t?.tagged ? 'Tagged for Auto Sort' : 'Use with Auto Sort';
+  $('nmTag').textContent = t?.tagged ? 'Tagged for Session Prep' : 'Use with Session Prep';
   const name = nmName();
   $('nmPreview').textContent = name || '(type a song name)';
   $('nmDir').textContent = nmDir ?? "LUNA's default session folder";
@@ -1852,7 +1852,7 @@ async function waitForBind(target) {
     }
     await new Promise((r) => setTimeout(r, 200));
   }
-  if (session?.uid !== target.uid) throw new Error("Auto Sort didn't switch to the new session");
+  if (session?.uid !== target.uid) throw new Error("Session Prep didn't switch to the new session");
 }
 
 /** Tempo and key for New Mix: 'always' applies what the stems say, 'ask' leaves it in the Song bar. */
@@ -1999,7 +1999,7 @@ async function createMix() {
 /**
  * After an import, pop up what needs a look: stems with no audio, and stems whose sample rate
  * differs from the session's. "Select them in LUNA" selects those tracks (to check or delete
- * them; Auto Sort never deletes a user's track).
+ * them; Session Prep never deletes a user's track).
  */
 function warnAfterImport({ silent = [], rateOff = null, gain = null, unconverted = [], convert = [] } = {}) {
   const live = (list) => (list ?? []).filter((x) => session?.tracks.byId(x.trackId));

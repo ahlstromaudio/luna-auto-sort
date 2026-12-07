@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.6.2",
   "type": "module",
-  "description": "Auto Sort: a LUNA Add On that imports stems and sorts tracks into template folders",
+  "description": "Session Prep: a LUNA Add On that imports stems and sorts tracks into template folders",
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",

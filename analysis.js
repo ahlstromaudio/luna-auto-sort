@@ -1,4 +1,4 @@
-// Auto Sort: what LUNA's own analysis says about each track. Ties tracks to the audio files
+// Session Prep: what LUNA's own analysis says about each track. Ties tracks to the audio files
 // their clips use (`session.sourceUsage()`), and reads each file's instrument, key and tempo
 // analysis. No DOM.
 //

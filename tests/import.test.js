@@ -197,7 +197,7 @@ describe('LUNA import of a stem already converted once', () => {
   it('still swaps in the mono track', async () => {
     const { engine, session } = await connected();
     const items = (await I.analyze(Object.keys(FILES), { read })).filter((i) => i.name === 'Lead Vox');
-    await I.run(session, items, { method: 'direct', read, startTick: 0 }); // Auto Sort's own import first
+    await I.run(session, items, { method: 'direct', read, startTick: 0 }); // Session Prep's own import first
     await engine.settled();
     session.importFile = async () => { await session.newTrack({ name: 'Audio', stemFormat: 'stereo' }); };
     const { tracks, failed } = await I.run(session, items, { method: 'luna', read, startTick: 0, quietMs: 200, maxMs: 3000, colorChange: false, isDetected: () => true });
@@ -335,10 +335,10 @@ describe('gain staging on a session open for a while', () => {
     expect(engine.value(`${real(session.tracks.byId(tracks[0].trackId)).clips.items[0].path}/controls/gain`, 'value')).toBe(-4);
   }, 30000);
 
-  it("measures a stem that came in without Auto Sort, from the session's copy of its file", async () => {
+  it("measures a stem that came in without Session Prep, from the session's copy of its file", async () => {
     const { engine, session } = await connected();
     const items = await I.analyze(['/stems/Kick.wav'], { read: readL });
-    // Stands in for LUNA's own import: the track is there, Auto Sort's analysis is not.
+    // Stands in for LUNA's own import: the track is there, Session Prep's analysis is not.
     const { tracks } = await I.run(session, items, { method: 'direct', read: readL, startTick: 0 });
     await engine.settled();
     const asked = [];

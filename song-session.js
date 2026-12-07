@@ -1,4 +1,4 @@
-// Auto Sort: reading and writing the session's tempo and key, and running Detect Chords for the
+// Session Prep: reading and writing the session's tempo and key, and running Detect Chords for the
 // key estimate. No DOM. The estimates themselves are SongLogic (song.js).
 //
 // A tempo change in LUNA keeps a clip whose length follows beats at the same ticks, so its audio
@@ -107,7 +107,7 @@
     }
     if (song.key) {
       const sig = L().keySignatureFor(song.key);
-      if (!sig) out.skipped.push(`"${song.key}" isn't a key Auto Sort can read.`);
+      if (!sig) out.skipped.push(`"${song.key}" isn't a key Session Prep can read.`);
       else {
         const ks = m.keySignatureAt(0);
         if (!(ks && ks.tick.value === 0 && ks.sharpsAndFlats.value === sig.sharpsAndFlats && !!ks.isMinor.value === sig.isMinor)) {
@@ -181,7 +181,7 @@
     return { ran, failed, restored };
   }
 
-  /** The tempo and key last applied by Auto Sort, saved in the session: { tempo, key, appliedAt } | null. */
+  /** The tempo and key last applied by Session Prep, saved in the session: { tempo, key, appliedAt } | null. */
   async function remembered(session) {
     const store = await AddOnLogic.sessionStore(session);
     const v = store.value(RECORD, 'value').value;

@@ -1,4 +1,4 @@
-// Session templates for New Mix: one tagged for Auto Sort, two not, and an open session.
+// Session templates for New Mix: one tagged for Session Prep, two not, and an open session.
 // Used by `ua-builder probe --mock tests/fixtures/templates.js`.
 globalThis.LunaMockSetup = (engine) => {
   engine.addSession('open1', { name: 'Last Song', tracks: ['t1'] });

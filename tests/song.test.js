@@ -205,7 +205,7 @@ describe('offerAfterSort', () => {
     expect(S.offerAfterSort({ tempo: { bpm: 120 }, key: { key: { pc: 0, minor: false } }, now })).toBeNull();
     expect(S.offerAfterSort({ now })).toBeNull();
   });
-  it('offers nothing once Auto Sort has applied a song to the session', () => {
+  it('offers nothing once Session Prep has applied a song to the session', () => {
     expect(S.offerAfterSort({ tempo: { bpm: 90 }, key: gm, now, applied: { tempo: 90 } })).toBeNull();
     expect(S.offerAfterSort({ tempo: { bpm: 90 }, key: gm, now, applied: {} })).toEqual({ bpm: 90, key: gm });
   });

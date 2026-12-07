@@ -1,4 +1,7 @@
-# Auto Sort: LUNA Add On
+# Session Prep (formerly Auto Sort): LUNA Add On
+
+**Renamed 2026-12-07** (Connor) from Auto Sort to Session Prep, for the UA Discord showcase: every name a user sees (manifest `package_name` and `title`, window, buttons, messages, undo step names such as "Session Prep: gain staging", README). **Kept on purpose:** the id `com.ahlstromaudio.auto_sort` (settings, presets, the preferences context and every session's storage contexts are keyed by it; changing it would lose them), the template tag `auto-sort`, the `autosort.v2` storage keys, the folder and package name `luna-auto-sort`, the GitHub repo name, and the feature name "auto-sort" (sorting new tracks as they arrive). This file still says "Auto Sort" for the add-on in its history and notes.
+
 
 Auto Sort imports stems into a LUNA session and sorts tracks into folders: Connor's mix
 template folders, or folders it creates. It is built with Universal Audio's LUNA Builder SDK

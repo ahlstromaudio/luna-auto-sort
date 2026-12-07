@@ -1,4 +1,4 @@
-// Auto Sort: stem files, before they reach LUNA. Pure JS with no DOM and no LUNA, so tests
+// Session Prep: stem files, before they reach LUNA. Pure JS with no DOM and no LUNA, so tests
 // run it directly.
 //
 //   decode(bytes)      WAV (PCM 8/16/24/32, float 32/64, extensible) and AIFF/AIFC -> samples

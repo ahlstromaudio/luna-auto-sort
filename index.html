@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Auto Sort</title>
+  <title>Session Prep</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <!-- The LUNA look: UA's ui-kit tokens first, then Auto Sort's styles built on them. -->
+  <!-- The LUNA look: UA's ui-kit tokens first, then Session Prep's styles built on them. -->
   <link rel="stylesheet" href="vendor/ui-kit/luna-list-tokens.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -82,7 +82,7 @@
       <div class="row">
         <select id="nmTemplate"></select>
         <button id="nmStar" title="Preselect this template every time">☆ Default</button>
-        <button id="nmTag" title="Tag the template so it's listed first under Your mix templates">Use with Auto Sort</button>
+        <button id="nmTag" title="Tag the template so it's listed first under Your mix templates">Use with Session Prep</button>
         <button id="nmReload" title="List the templates again">↻</button>
       </div>
 
@@ -158,7 +158,7 @@
       <label>New folders are <select id="folderMode"><option value="summing">summing (act as a bus)</option><option value="container">containers (grouping only)</option></select></label>
 
       <h3>LUNA's detection</h3>
-      <p class="note">A track name that clearly names an instrument wins. Otherwise Auto Sort uses LUNA's label for the track, then LUNA's analysis of the file, then learned colors. When a name and LUNA disagree, the row shows what LUNA thinks; click it to use LUNA's answer.</p>
+      <p class="note">A track name that clearly names an instrument wins. Otherwise Session Prep uses LUNA's label for the track, then LUNA's analysis of the file, then learned colors. When a name and LUNA disagree, the row shows what LUNA thinks; click it to use LUNA's answer.</p>
       <label>Use LUNA's file analysis at <input type="number" id="minConfidence" min="0" max="100" step="5"> % confidence or more</label>
 
       <h3>Auto-sort</h3>
@@ -193,7 +193,7 @@
       <label>After a sort, set the session's tempo and key from the stems
         <select id="songAfterSort"><option value="ask">Ask</option><option value="always">Always</option><option value="never">Never</option></select></label>
       <label><input type="checkbox" id="keepChords"> Keep chords from Detect key on LUNA's chord ruler</label>
-      <p class="note">After a sort: Ask pops up the tempo and key the stems say, with ½×, 2× and the other keys to choose from, whenever they differ from the session's (not again for an answer you turned down); Always sets them, only until Auto Sort has set a song in the session (running Detect key first if no stem has chords) and skips an uncertain tempo. New Mix has its own option. Apply sets the tempo only in a session with one tempo. Clips stay where they are in time. The tempo and the key are separate undo steps.</p>
+      <p class="note">After a sort: Ask pops up the tempo and key the stems say, with ½×, 2× and the other keys to choose from, whenever they differ from the session's (not again for an answer you turned down); Always sets them, only until Session Prep has set a song in the session (running Detect key first if no stem has chords) and skips an uncertain tempo. New Mix has its own option. Apply sets the tempo only in a session with one tempo. Clips stay where they are in time. The tempo and the key are separate undo steps.</p>
 
       <h3>Import</h3>
       <label>Bring files in <select id="method"><option value="direct">directly (faster; LUNA still analyzes each file)</option><option value="luna">through LUNA's import (LUNA also labels and colors new files)</option></select></label>
@@ -210,7 +210,7 @@
         <label>Never raise more than <input type="number" id="gainMaxBoost" min="0" max="40" step="1"> dB</label>
         <button id="gainReset">Reset targets</button>
       </div>
-      <p class="note">Measured by Auto Sort from each WAV or AIFF as it comes in (after a stereo conversion, or per side of a pair kept as two monos), then set after the sort, when each stem's category is known. Loudness is ITU BS.1770 (what LUFS meters show). The peak limit applies to loudness targets. Reference mixes, silent stems and files Auto Sort can't read (MP3 and the like) are left alone. One undo step; a list of every change pops up after the import. This switch also covers New Mix. Stems dragged straight onto LUNA's timeline aren't measured (LUNA doesn't tell Add Ons where their files are): bring stems in with the Import tab, or drop them on this window.</p>
+      <p class="note">Measured by Session Prep from each WAV or AIFF as it comes in (after a stereo conversion, or per side of a pair kept as two monos), then set after the sort, when each stem's category is known. Loudness is ITU BS.1770 (what LUFS meters show). The peak limit applies to loudness targets. Reference mixes, silent stems and files Session Prep can't read (MP3 and the like) are left alone. One undo step; a list of every change pops up after the import. This switch also covers New Mix. Stems dragged straight onto LUNA's timeline aren't measured (LUNA doesn't tell Add Ons where their files are): bring stems in with the Import tab, or drop them on this window.</p>
 
       <h3>Stereo and mono</h3>
       <p class="note">Each stereo file is checked by comparing its left, right and difference levels with −80 dBFS. True stereo is never converted.</p>
@@ -237,7 +237,7 @@
         <span class="note">For the selected tracks, or every track if none is selected. Run it right after import and again once LUNA has colored the tracks.</span>
       </div>
       <div id="unknownLabels" hidden>
-        <p class="note">LUNA labels Auto Sort doesn't know yet. Pick a category for each; it applies to every session.</p>
+        <p class="note">LUNA labels Session Prep doesn't know yet. Pick a category for each; it applies to every session.</p>
         <div id="unknownLabelRows"></div>
       </div>
       <textarea id="inspectBox" class="box" hidden readonly spellcheck="false"></textarea>

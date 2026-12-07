@@ -382,7 +382,7 @@ describe("LUNA's instrument detection", () => {
     expect(row).toMatchObject({ category: 'fx', via: 'saved', hint: null });
   });
 
-  it('labels Auto Sort does not know fall through, and are listed', async () => {
+  it('labels Session Prep does not know fall through, and are listed', async () => {
     const { session } = await labeled(['Audio 1', 'Vox'], { 'Audio 1': 'Theremin', Vox: 'Vocal' });
     const r = byName(logic.rows(session, DEFAULT));
     expect(r['Audio 1']).toMatchObject({ category: null, lunaLabel: 'Theremin', lunaKnown: false });
@@ -842,7 +842,7 @@ describe('reference mixes', () => {
     expect(logic.rows(session, preset).find((r) => r.name === 'Rough Mix').reference).toBe(false);
   }, 30000);
 
-  it("uses a template's REFS folder as it is (not muted by Auto Sort), and never a MIX BUS", async () => {
+  it("uses a template's REFS folder as it is (not muted by Session Prep), and never a MIX BUS", async () => {
     const { engine, session } = await connected(['Client Mix', 'Kick']);
     await folders(engine, session, ['MIX BUS', 'MIX BUS/Drums', 'REFS']);
     expect(logic.referenceFolder(session)).toBe('REFS');

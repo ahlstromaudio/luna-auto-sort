@@ -1,4 +1,4 @@
-// Auto Sort: settings, presets, learned colors and instrument-map overrides kept in LUNA's
+// Session Prep: settings, presets, learned colors and instrument-map overrides kept in LUNA's
 // preferences (`luna.preferences.context`), which survive an update of the Add On. Web storage
 // is kept per install and an update can start with none (SDK 3.1.2 Beta 4 release notes), so it
 // is now only a cache for the moment before LUNA answers, plus a one-time migration source.

@@ -31,7 +31,7 @@ describe('templates', () => {
     { uid: 'a', name: 'Album Mix', tags: ['auto-sort'] },
     { uid: 'c', name: 'Clean', tags: [] },
   ];
-  it("puts Auto Sort's templates first and marks the default", () => {
+  it("puts Session Prep's templates first and marks the default", () => {
     const s = N.sortTemplates(rows, { defaultUid: 'c' });
     expect(s.map((t) => [t.uid, t.tagged, t.isDefault])).toEqual([['a', true, false], ['b', false, false], ['c', false, true]]);
     expect(N.pickTemplate(s, 'c').uid).toBe('c');
@@ -194,7 +194,7 @@ describe('run', () => {
     const { engine, luna } = await lunaWithTemplate();
     // Seen 2026-12-03: with no session open first, the session loaded but the SDK's copy of
     // `loaded` never changed, so the wait ran out. Stand in for the missed push: the request
-    // times out, and the session object Auto Sort is handed keeps reading false.
+    // times out, and the session object Session Prep is handed keeps reading false.
     const real = luna.sessions.loadSession.bind(luna.sessions);
     luna.sessions.loadSession = async (uid) => {
       await real(uid).catch(() => {});
