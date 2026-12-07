@@ -34,7 +34,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
 2. **Gain staging on import** (ideas 1 and 11). Step one is a LUNA check: a Troubleshooting button that prints each file's `loudness` analysis (fact 205, untyped, `readRaw()`), run on real stems to see its fields and scale. Then: a target per category (peak or loudness), clip gain set on import and New Mix, one undo step, a before/after list, off by default.
 3. **Late arrivals placed among a folder's tracks**: a stem sorted into a folder that already has tracks goes next to its match (a late "Snare 2" after the snares), using the same order rules, without moving the tracks already there.
 4. **Apply tempo and key after a sort** (Ask / Always / Never), from the 0.5 spec; New Mix already does it.
-5. Smaller, any time: MIDI import (`.mid` through `session.importPath()`), a "Silent" folder to park empty stems.
+5. ~~MIDI import, a "Silent" folder~~ Set aside (Connor, 2026-12-07): not needed now.
 `screenshot.png` shows 0.6's LUNA look (remade 2026-12-07 from `tests/fixtures/screenshot.js`; the command is in its first lines).
 
 ## First-time setup (Claude Code, do this before anything else)
@@ -377,7 +377,7 @@ Use the `verify-add-on` skill. In order:
 23. Late arrivals: import a "Snare 2" into a session whose Drums folder already has Kick, Snare, OH: does it land right after Snare, as one undo step, with nothing else moving? Does a template's own aux track in the folder stay on top?
 24. Tempo and key after a sort: does the pop-up appear after a sort when the stems differ from the session (also in a New Mix session), not again after Not now, and close after Apply? Do ½×, 2×, the key list and Detect key work inside it? With Always, does it set tempo and key without a prompt?
 26. Name cleanup and gain staging on stems imported into a New Mix session later: are "Artist_Song_" prefixes removed, and do the clip gains land?
-25. Gain staging: ~~do the clip gains land on Import-tab stems?~~ Yes since writing the control (verified live 2026-12-07 on Live Snare). Still open: a full Import-tab run, and does Cmd+Z undo all clip gains in one step? Do they land as one undo step, and does LUNA's own loudness meter on a stem read close to its target? Does `clip.gain.set` inside a transaction work in real LUNA (mock only so far)? Does a convert-swap track (LUNA route) get its gain?
+25. Gain staging: ~~do the clip gains land on Import-tab stems?~~ Yes since writing the control (verified live 2026-12-07 on Live Snare). ~~A full Import-tab run; one Cmd+Z for all clip gains?~~ Both verified in LUNA (Connor, 2026-12-07). Still open: does LUNA's own loudness meter on a stem read close to its target? Does `clip.gain.set` inside a transaction work in real LUNA (mock only so far)? Does a convert-swap track (LUNA route) get its gain?
 
 ## Conventions
 
@@ -400,7 +400,7 @@ Use the `verify-add-on` skill. In order:
 ## Ideas not built yet
 
 1. ~~Gain staging on import~~ Built (2026-12-04), measured by Auto Sort.
-2. ~~Warn about silent stems~~, ~~duplicates and sample rates~~ Built ("Don't import" covers skipping). Still open: a "Silent" folder to park them.
+2. ~~Warn about silent stems~~, ~~duplicates and sample rates~~ Built ("Don't import" covers skipping). A "Silent" folder to park them: set aside (2026-12-07).
 3. ~~Name cleanup~~ Built in 0.5.
 4. ~~Track order inside folders~~ Built (one order in Settings, not per preset). Late arrivals among a folder's stems built 2026-12-04.
 5. ~~Missing-stem check~~ Built in 0.5 (New Mix report).
@@ -410,4 +410,4 @@ Use the `verify-add-on` skill. In order:
 9. ~~A LUNA track group per folder~~ Built in 0.5.
 10. ~~Apply the tempo and key after a sort~~ Built (2026-12-04).
 11. LUNA's per-file `loudness` analysis (fact 205, untyped; `readRaw()`) could measure files Auto Sort can't decode (MP3).
-12. Accept MIDI files on import (`session.importPath()` imports `.mid`).
+12. Accept MIDI files on import (`session.importPath()` imports `.mid`). Set aside (Connor, 2026-12-07).
