@@ -663,7 +663,7 @@ function markDetected(d = detector) {
 function trackArrived(t) {
   // The importer and New Mix sort their own tracks. (Before 2026-12-03 New Mix wasn't excluded:
   // auto-sort sorted its stems after its 20 s wait, and New Mix's own sort found nothing left.)
-  if (!settings.auto || !detector || importing || newMixRunning) return;
+  if (!settings.auto || !detector || importing || newMixRunning || converting) return;
   detector.added(t.id, t.color.value, Date.now(), settings.colorAlsoDetects !== false ? settings.colorMap : {}, { detected: isDetected(t.id) });
   startTicking();
 }
@@ -693,31 +693,74 @@ function startTicking() {
       $('autoStatus').textContent = '';
     }
     await sortNow({ ids, reason: 'auto' });
-    if (gainSettings().enabled) await gainStageArrivals(ids);
+    await afterArrivals(ids);
   }, 400);
 }
 
 /**
- * Gain staging for stems that came in through LUNA (File > Import, a drag onto the timeline)
- * and were auto-sorted: measured from the session's copy of each file, then set like an
- * import's. Only tracks whose clips use a file; template aux tracks and the like are left.
+ * After auto-sort sorted stems that came in through LUNA (File > Import, a drag onto the
+ * timeline): each is measured from the session's copy of its file. Gain staging sets their clip
+ * gain (when on), and fake stereo or one-sided files are offered a convert to mono in the
+ * pop-up, never done without a click. Only tracks whose clips use a file.
  */
-async function gainStageArrivals(ids) {
+async function afterArrivals(ids) {
   const stems = ids.filter((id) => session?.tracks.byId(id) && (tracker?.hasFiles?.(id) ?? true));
   if (!stems.length) return;
   const status = (text) => { $('autoStatus').textContent = text; };
-  status(`Measuring ${plural(stems.length, 'stem')} for clip gain`);
+  status(`Checking ${plural(stems.length, 'stem')}`);
   try {
     const measured = await StemImport.measureTracks(session, stems, { read: (path) => StemImport.read(luna, path) });
-    const g = await gainStage(measured, status);
-    if (g?.error) say(`Couldn't set clip gain: ${g.error}`, 'warn');
-    warnAfterImport({ gain: g });
+    const convert = measured
+      .map((m) => ({ trackId: m.trackId, name: session.tracks.byId(m.trackId)?.name.value || m.item.name, verdict: m.item.verdict, action: m.item.channels === 2 ? StemLogic.defaultAction(m.item.verdict, settings) : 'keep' }))
+      .filter((c) => ['sum', 'left', 'right'].includes(c.action));
+    let g = null;
+    if (gainSettings().enabled) {
+      g = await gainStage(measured, status);
+      if (g?.error) say(`Couldn't set clip gain: ${g.error}`, 'warn');
+    }
+    warnAfterImport({ gain: g, convert });
   } catch (e) {
-    say(`Couldn't set clip gain: ${e.message}`, 'warn');
+    say(`Couldn't check the new stems: ${e.message}`, 'warn');
   } finally {
     status('');
   }
 }
+
+let converting = false;
+/** The pop-up's "Convert to mono": each stem gets a mono track in its place, sorted and gain staged like a new stem. */
+async function convertArrivals(list) {
+  if (converting || !session) return;
+  converting = true;
+  working({ title: `Converting ${plural(list.length, 'stem')} to mono` });
+  const made = [];
+  const failed = [];
+  try {
+    for (const c of list) {
+      if (!session.tracks.byId(c.trackId)) continue;
+      working({ step: `Converting ${c.name}` });
+      try {
+        const cat = saved[c.trackId];
+        const t = await StemImport.convertTrack(session, c.trackId, { read: (path) => StemImport.read(luna, path), action: c.action, raw: luna.raw });
+        if (cat) {
+          saved[t.id] = cat;
+          await L().saveCategories(session, { [t.id]: cat }).catch(() => {});
+        }
+        made.push(t.id);
+      } catch (e) {
+        failed.push(`${c.name}: ${e.message}`);
+      }
+    }
+    if (made.length) {
+      await sortNow({ ids: made, reason: 'import', song: false });
+      if (gainSettings().enabled) await gainStage(await StemImport.measureTracks(session, made, { read: (path) => StemImport.read(luna, path) }), () => {});
+    }
+    say(`Converted ${plural(made.length, 'stem')} to mono.${failed.length ? ` Couldn't convert ${failed.join('; ')}.` : ''}`, failed.length ? 'warn' : 'ok');
+  } finally {
+    converting = false;
+    working(null);
+  }
+}
+
 function stopTicking() {
   clearInterval(tick);
   tick = null;
@@ -1958,14 +2001,15 @@ async function createMix() {
  * differs from the session's. "Select them in LUNA" selects those tracks (to check or delete
  * them; Auto Sort never deletes a user's track).
  */
-function warnAfterImport({ silent = [], rateOff = null, gain = null, unconverted = [] } = {}) {
+function warnAfterImport({ silent = [], rateOff = null, gain = null, unconverted = [], convert = [] } = {}) {
   const live = (list) => (list ?? []).filter((x) => session?.tracks.byId(x.trackId));
   const kept = live(unconverted);
+  const offer = live(convert);
   const quiet = live(silent);
   const odd = live(rateOff?.tracks);
   const staged = live(gain?.plan).filter((p) => !p.skip);
   const unreached = live(gain?.plan).filter((p) => p.skip === 'no clips');
-  if (!kept.length && !quiet.length && !odd.length && !staged.length && !unreached.length) return;
+  if (!offer.length && !kept.length && !quiet.length && !odd.length && !staged.length && !unreached.length) return;
   const body = $('noticeBody');
   body.innerHTML = '';
   const section = (text, items) => {
@@ -1980,16 +2024,19 @@ function warnAfterImport({ silent = [], rateOff = null, gain = null, unconverted
     body.append(p, ul);
   };
   const one = (list) => list.length === 1;
+  if (offer.length) section(`${one(offer) ? 'This stem is a stereo file' : 'These stems are stereo files'} with ${offer.every((c) => c.verdict === 'fake') ? 'the same audio on both sides (fake stereo)' : 'audio on one side only or the same on both'}, so ${one(offer) ? 'it plays' : 'they play'} louder than a mono track would. Convert to mono puts a mono track in ${one(offer) ? 'its' : 'each one\'s'} place (same name, color and clip position) and deletes the stereo one:`, offer.map((c) => ({ ...c, name: `${c.name} (${c.verdict === 'fake' ? 'fake stereo' : `${c.verdict} side only`})` })));
   if (kept.length) section(`${one(kept) ? "This stem wasn't" : "These stems weren't"} converted, so ${one(kept) ? 'it is' : 'they are'} in the session as LUNA imported ${one(kept) ? 'it' : 'them'} (a fake stereo file stays stereo, and louder than its mono version). Import ${one(kept) ? 'it' : 'them'} again with LUNA's import off in Settings > Import, or convert by hand:`, kept);
   if (quiet.length) section(`${one(quiet) ? 'This file was' : 'These files were'} silent from start to end (below −80 dBFS), so ${one(quiet) ? 'it was' : 'they were'} probably bounced empty. ${one(quiet) ? "It's" : "They're"} in the session anyway:`, quiet);
   if (odd.length) section(`${one(odd) ? 'This stem has' : 'These stems have'} a different sample rate from the session's ${khz(rateOff.rate)}. Check how LUNA brought ${one(odd) ? 'it' : 'them'} in, or ask for files at ${khz(rateOff.rate)}:`, odd);
   if (staged.length || unreached.length) gainSection(body, gain.mode, staged, live(gain.plan).filter((p) => p.skip && p.skip !== 'silent'));
-  $('noticeTitle').textContent = [kept.length ? `${plural(kept.length, 'stem')} not converted` : '', quiet.length ? `${plural(quiet.length, 'stem')} with no audio` : '', odd.length ? `${plural(odd.length, 'stem')} at another sample rate` : '', staged.length ? `Clip gain set on ${plural(staged.filter((p) => p.gain).length, 'stem')}` : '', unreached.length ? `no gain on ${plural(unreached.length, 'stem')}` : ''].filter(Boolean).join(', ');
-  const list = [...kept, ...quiet, ...odd];
+  $('noticeTitle').textContent = [offer.length ? `${plural(offer.length, 'stereo stem')} that could be mono` : '', kept.length ? `${plural(kept.length, 'stem')} not converted` : '', quiet.length ? `${plural(quiet.length, 'stem')} with no audio` : '', odd.length ? `${plural(odd.length, 'stem')} at another sample rate` : '', staged.length ? `Clip gain set on ${plural(staged.filter((p) => p.gain).length, 'stem')}` : '', unreached.length ? `no gain on ${plural(unreached.length, 'stem')}` : ''].filter(Boolean).join(', ');
+  const list = [...offer, ...kept, ...quiet, ...odd];
   $('noticeSelect').hidden = !list.length;
   $('noticeTitle').classList.toggle('info', !list.length && !unreached.length); // only a gain list: news, not a warning
   const close = () => { $('notice').hidden = true; };
   $('noticeOk').onclick = close;
+  $('noticeConvert').hidden = !offer.length;
+  $('noticeConvert').onclick = () => { close(); convertArrivals(offer); };
   $('noticeSelect').onclick = async () => {
     close();
     try {

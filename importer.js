@@ -208,12 +208,55 @@ const StemImport = {
       const path = session.sourcePath?.(uids[0]) ?? (await sources?.byId(uids[0])?.filePath?.().catch(() => undefined));
       if (!path) continue;
       try {
-        item.levels = StemLogic.levelStats(StemLogic.decode(await read(path)));
+        const decoded = StemLogic.decode(await read(path));
+        item.levels = StemLogic.levelStats(decoded);
+        item.verdict = StemLogic.analyze(decoded).verdict; // 'fake' etc., to offer a convert
+        item.channels = decoded.channels;
       } catch (e) {
         item.error = e.message;
       }
     }
     return out;
+  },
+
+  /**
+   * Convert a track LUNA imported (one clip, one file) to mono: the session's copy of its file
+   * is converted (`action` 'sum' | 'left' | 'right'), uploaded, and put on a new mono track with
+   * the same name and color, the clip at the same place with the same clip gain; then the
+   * original track is deleted. Only on the user's click (Connor, 2026-12-07: "ask with a
+   * button"). Several undo steps. `raw` is `luna.raw`. -> the new track.
+   */
+  async convertTrack(session, trackId, { read, action = 'sum', raw = session.client?.raw, waitMs = 8000 } = {}) {
+    const track = session.tracks.byId(trackId);
+    if (!track) throw new Error('the track is gone');
+    const clips = await StemImport.clipsOn(session, trackId, { waitMs });
+    if (clips.length !== 1) throw new Error(clips.length ? 'it has more than one clip' : 'it has no clip');
+    const [clip] = clips;
+    const path = session.sourcePath?.(clip.sourceUid.value);
+    if (!path) throw new Error("its file's place isn't known");
+    const name = track.name.value || 'Audio';
+    const bytes = StemLogic.encodeWav(StemLogic.convert(StemLogic.decode(await read(path)), action));
+    const source = await session.uploadFile({ bytes, name: `${name}.wav` });
+    const ctl = await raw?.get?.(`${clip.path}/controls/gain`, { properties: true, children: false, commands: false }).catch(() => null);
+    const db = ctl?.properties?.value?.value ?? clip.gain?.value ?? 0;
+    const [made] = await session.newTrack({ name, stemFormat: 'mono' });
+    await session.insertClip({
+      trackUid: made.id,
+      sourceUid: source.id,
+      startTick: clip.start.value,
+      stopTick: clip.stop.value,
+      sourceStartNs: clip.sourceStart.value ?? 0,
+      sourceStopNs: clip.sourceStop.value,
+      name: clip.name.value || name,
+      lengthFollows: 'time',
+    });
+    if (typeof track.color.value === 'number') await made.color.set(track.color.value);
+    if (db) {
+      const [copy] = await StemImport.clipsOn(session, made.id, { waitMs });
+      if (copy) await raw.set(`${copy.path}/controls/gain/value`, db);
+    }
+    await session.deleteTracks([trackId]);
+    return made;
   },
 
   /**

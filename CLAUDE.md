@@ -56,7 +56,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 254 passing
+   npm test                                  # expect 259 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
@@ -241,6 +241,7 @@ HTML-dropped `File`s (browser only) have no path, so they are always uploaded.
 **Groups and names** (0.5 milestone 5):
 - **A group per folder** (Settings, off by default; New Mix has its own option): after a sort that moved tracks, `groupFolders` makes a group named after each destination folder holding the tracks directly inside it, with `settings.groupAttributes` (default mix + edit). A group with the folder's name (case ignored) gets only the tracks it lacks (LUNA lets a member in twice, fact 216). Each group is its own undo step; it runs after the sort's transaction. Tracks the sort moved also leave any group named after a folder they're no longer directly in (`left`; 2026-12-04, Connor: re-sorting a stem to another folder left it in the old folder's group). Only groups named like a folder are touched; a group emptied that way is kept, not deleted.
 - **Name cleanup** (`cleanName`): drops a file extension, a leading track number, bounce words (`BOUNCE_WORDS`), the song and artist (also run together, "MySong"), extra words from Settings, and tempo like "120bpm"; underscores become spaces; separators left at the ends go; an all-caps or all-lower name gets title case, keeping `NAME_ACRONYMS` (BGV, DBL, OH, DI…). Nothing left → the original. A trailing number stays ("Kick 2").
+- **Fake stereo from LUNA's own import** (2026-12-07): auto-sort never converted, so a fake-stereo Bass SUB from File > Import stayed stereo, 3 LU louder than its mono twin (in peak mode both got the same gain). Now `afterArrivals` (after auto-sort's sort) measures every arrival with a file (`measureTracks` also returns `verdict` and `channels`), gain stages them when on, and the pop-up lists stereo stems whose Settings action would convert them (`StemLogic.defaultAction`: fake → sum, one side → that side) with a **Convert to mono** button. `StemImport.convertTrack` converts the session's copy, uploads it, makes a mono track with the same name and color, the clip at the same ticks and source span with the old clip gain control, then deletes the original (several undo steps). `convertArrivals` keeps the saved category, sorts the new tracks (`reason: 'import'`, so placed among the folder's stems and grouped), and gain stages them; `converting` keeps auto-sort off them. Not yet tried in LUNA.
 - **Stems LUNA brought in** (File > Import, a timeline drag; 2026-12-07, Connor asked): auto-sort runs `cleanImported` on the arrivals whose clips use a file (`tracker.hasFiles`) before it sorts them, with the same switch and the session's saved artist and song.
 - Where: Tracks tab "Clean up names…" (a before → after list with checkboxes, for the selection or every track, song and artist prefilled from the session), Settings "Clean up the names of imported stems" = New Mix "Clean up stem names" (one setting, `cleanOnImport`, since 2026-12-05; migrated once with `cleanUnified` from New Mix's old switch, which was on by default).
 - **The mix's artist and song** (2026-12-05): New Mix saves them in the session (`AddOnLogic.rememberMixInfo`, context `com.ahlstromaudio.auto_sort`, record `session`, fields `artist`, `song`) before importing. `importStems` cleans with them when the caller gives none (`mixInfo`), and the Clean up names panel starts from them, so stems imported later lose "Night Drive_" like New Mix's did. On import it runs before detection and sorting, so the sort reads clean names.
@@ -386,7 +387,7 @@ Use the `verify-add-on` skill. In order:
 - Keep logic in `logic.js`, `stems.js` and `importer.js` with no DOM, and test it there. `main.js` only wires the UI.
 - Every new behavior gets a MockEngine test. Run a browser probe for UI changes.
 - When the user changes data, put it in one undo step where the SDK allows (`session.transaction`).
-- Never delete a user's track. The only deletion is the importer's own just-imported original, during a convert swap.
+- Never delete a user's track. The only deletions are the importer's own just-imported original, during a convert swap, and a LUNA-imported stem the user converts to mono with the pop-up's "Convert to mono" button (Connor chose "ask with a button", 2026-12-07).
 - Credit: the tempo-aware clip placement and deepest-folder-wins ordering follow Audioplanet's MIT-licensed [luna-import-export](https://github.com/audioplanet/luna-import-export) (its Sort tab is a simpler, name-only cousin of this add-on).
 
 ## History

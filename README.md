@@ -68,7 +68,9 @@ WAV and AIFF as it comes in, as it will sound in the session (a fake stereo file
 to mono, each side of a pair kept as two monos alone), and after the sort sets each stem's clip
 gain so it meets its category's target. Stems you bring in with LUNA's own import or a drag
 onto the timeline get it too once auto-sort sorts them, measured from the session's copy of
-the file (as are MP3s):
+the file (as are MP3s). If one of those is fake stereo (or has audio on one side only), the
+pop-up offers **Convert to mono**: a mono track takes its place with the same name, color and
+clip position, and the stereo one is deleted. Nothing is converted without that click:
 
 - **Loudness** (default): integrated LUFS by ITU BS.1770, the number a loudness meter shows.
   Targets start at −20 LUFS for drums, bass and vocals, −22 for guitars, keys, synths and

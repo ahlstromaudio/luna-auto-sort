@@ -207,6 +207,31 @@ describe('LUNA import of a stem already converted once', () => {
   }, 30000);
 });
 
+describe('convert a LUNA-imported track to mono', () => {
+  it('measures it as fake stereo, then puts a mono copy in its place', async () => {
+    const { engine, session } = await connected();
+    const items = (await I.analyze(Object.keys(FILES), { read })).filter((i) => i.name === 'Lead Vox');
+    items[0].action = 'keep'; // as LUNA's own import brings it in: stereo
+    const { tracks } = await I.run(session, items, { method: 'direct', read, startTick: 960 });
+    await engine.settled();
+    const id = tracks[0].trackId;
+    await session.tracks.byId(id).color.set(0xff40b040);
+    const [m] = await I.measureTracks(session, [id], { read: async () => FILES['/stems/Lead Vox.wav'], waitMs: 3000 });
+    expect(m.item.verdict).toBe('fake');
+    const before = session.playlistFor(session.tracks.byId(id)).clips.items[0];
+    const span = [before.start.value, before.stop.value];
+    const made = await I.convertTrack(session, id, { read: async () => FILES['/stems/Lead Vox.wav'], action: 'sum', waitMs: 3000 });
+    await engine.settled();
+    expect(session.tracks.byId(id)).toBeUndefined();
+    const t = session.tracks.byId(made.id);
+    expect(t.stemFormat.value).toBe('mono');
+    expect(t.name.value).toBe('Lead Vox');
+    expect(t.color.value >>> 0).toBe(0xff40b040);
+    const clip = session.playlistFor(t).clips.items[0];
+    expect([clip.start.value, clip.stop.value]).toEqual(span);
+  }, 30000);
+});
+
 describe('direct import clips', () => {
   it("ask for the clip's length to follow time", async () => {
     const { engine, session } = await connected();
