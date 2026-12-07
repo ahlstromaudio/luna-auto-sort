@@ -25,6 +25,9 @@ LUNA's own look (UA's LUNA UI kit).
 **0.6.1:** stems you bring in with LUNA's own import or a drag onto the timeline get the same
 name cleanup and clip gain when auto-sort sorts them, and MP3 stems get clip gain too.
 
+**0.6.2:** stems from LUNA's own import that are fake stereo (or have audio on one side only)
+are offered **Convert to mono** in the pop-up after auto-sort sorts them.
+
 **0.5** brought LUNA's instrument detection, the New Mix tab, the Song bar, groups per folder,
 name cleanup, and settings kept in LUNA's preferences.
 
