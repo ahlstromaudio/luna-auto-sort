@@ -1192,7 +1192,9 @@ async function importStems(items, { onStatus = importStatus, clean = settings.cl
     tracks: sessionRate ? tracks.filter((t) => t.item.sampleRate && t.item.sampleRate !== sessionRate && session.tracks.byId(t.trackId)).map((t) => ({ trackId: t.trackId, name: session.tracks.byId(t.trackId).name.value || t.item.name, rate: t.item.sampleRate })) : [],
   };
   lastImportTracks = tracks;
-  return { ids, silent, rateOff, failed: failed.map((f) => ({ name: f.item.name, error: L().explainError(f.error), item: f.kept ? null : f.item })) };
+  // Converts that failed on LUNA's route: the track is in, as LUNA imported it (still stereo).
+  const unconverted = failed.filter((f) => f.kept && session.tracks.byId(f.trackId)).map((f) => ({ trackId: f.trackId, name: session.tracks.byId(f.trackId).name.value || f.item.name, reason: L().explainError(f.error) }));
+  return { ids, silent, rateOff, unconverted, failed: failed.map((f) => ({ name: f.item.name, error: L().explainError(f.error), item: f.kept ? null : f.item })) };
 }
 
 /** Wait until LUNA has analyzed (or recolored) the tracks `ids`, or the wait runs out. Both import routes. */
@@ -1221,7 +1223,7 @@ async function runImport() {
   renderImport();
   working({ title: `Importing ${plural(toImport().length, 'stem')}`, step: settings.sortAfterImport ? 'Import, wait for LUNA\'s analysis, then sort' : 'Import' });
   try {
-    const { ids, failed, silent, rateOff } = await importStems(importItems);
+    const { ids, failed, silent, rateOff, unconverted } = await importStems(importItems);
     const retry = failed.filter((f) => f.item).map((f) => f.item);
     const failedText = failed.length ? ` ${plural(failed.length, 'stem')} failed: ${failed.map((f) => `${f.name}: ${f.error}`).join('; ')}.${retry.length ? ` ${retry.length === 1 ? "It's" : "They're"} still listed on the Import tab to try again.` : ''}` : '';
     lastGain = null;
@@ -1247,7 +1249,7 @@ async function runImport() {
     renderImport();
     renderNewMix();
     showTab('sort');
-    warnAfterImport({ silent, rateOff, gain: lastGain });
+    warnAfterImport({ silent, rateOff, gain: lastGain, unconverted });
   } catch (e) {
     importStatus(`Import failed: ${e.message}`, 'err');
   } finally {
@@ -1956,13 +1958,14 @@ async function createMix() {
  * differs from the session's. "Select them in LUNA" selects those tracks (to check or delete
  * them; Auto Sort never deletes a user's track).
  */
-function warnAfterImport({ silent = [], rateOff = null, gain = null } = {}) {
+function warnAfterImport({ silent = [], rateOff = null, gain = null, unconverted = [] } = {}) {
   const live = (list) => (list ?? []).filter((x) => session?.tracks.byId(x.trackId));
+  const kept = live(unconverted);
   const quiet = live(silent);
   const odd = live(rateOff?.tracks);
   const staged = live(gain?.plan).filter((p) => !p.skip);
   const unreached = live(gain?.plan).filter((p) => p.skip === 'no clips');
-  if (!quiet.length && !odd.length && !staged.length && !unreached.length) return;
+  if (!kept.length && !quiet.length && !odd.length && !staged.length && !unreached.length) return;
   const body = $('noticeBody');
   body.innerHTML = '';
   const section = (text, items) => {
@@ -1971,17 +1974,18 @@ function warnAfterImport({ silent = [], rateOff = null, gain = null } = {}) {
     const ul = document.createElement('ul');
     for (const x of items) {
       const li = document.createElement('li');
-      li.textContent = x.rate ? `${x.name} (${khz(x.rate)})` : x.name;
+      li.textContent = x.rate ? `${x.name} (${khz(x.rate)})` : x.reason ? `${x.name}: ${x.reason}` : x.name;
       ul.appendChild(li);
     }
     body.append(p, ul);
   };
   const one = (list) => list.length === 1;
+  if (kept.length) section(`${one(kept) ? "This stem wasn't" : "These stems weren't"} converted, so ${one(kept) ? 'it is' : 'they are'} in the session as LUNA imported ${one(kept) ? 'it' : 'them'} (a fake stereo file stays stereo, and louder than its mono version). Import ${one(kept) ? 'it' : 'them'} again with LUNA's import off in Settings > Import, or convert by hand:`, kept);
   if (quiet.length) section(`${one(quiet) ? 'This file was' : 'These files were'} silent from start to end (below −80 dBFS), so ${one(quiet) ? 'it was' : 'they were'} probably bounced empty. ${one(quiet) ? "It's" : "They're"} in the session anyway:`, quiet);
   if (odd.length) section(`${one(odd) ? 'This stem has' : 'These stems have'} a different sample rate from the session's ${khz(rateOff.rate)}. Check how LUNA brought ${one(odd) ? 'it' : 'them'} in, or ask for files at ${khz(rateOff.rate)}:`, odd);
   if (staged.length || unreached.length) gainSection(body, gain.mode, staged, live(gain.plan).filter((p) => p.skip && p.skip !== 'silent'));
-  $('noticeTitle').textContent = [quiet.length ? `${plural(quiet.length, 'stem')} with no audio` : '', odd.length ? `${plural(odd.length, 'stem')} at another sample rate` : '', staged.length ? `Clip gain set on ${plural(staged.filter((p) => p.gain).length, 'stem')}` : '', unreached.length ? `no gain on ${plural(unreached.length, 'stem')}` : ''].filter(Boolean).join(', ');
-  const list = [...quiet, ...odd];
+  $('noticeTitle').textContent = [kept.length ? `${plural(kept.length, 'stem')} not converted` : '', quiet.length ? `${plural(quiet.length, 'stem')} with no audio` : '', odd.length ? `${plural(odd.length, 'stem')} at another sample rate` : '', staged.length ? `Clip gain set on ${plural(staged.filter((p) => p.gain).length, 'stem')}` : '', unreached.length ? `no gain on ${plural(unreached.length, 'stem')}` : ''].filter(Boolean).join(', ');
+  const list = [...kept, ...quiet, ...odd];
   $('noticeSelect').hidden = !list.length;
   $('noticeTitle').classList.toggle('info', !list.length && !unreached.length); // only a gain list: news, not a warning
   const close = () => { $('notice').hidden = true; };

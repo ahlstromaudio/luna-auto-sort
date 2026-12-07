@@ -144,11 +144,11 @@ const StemImport = {
    * 'silent' | 'unmeasured' | 'no target'.
    */
   gainPlan(tracks, { categoryOf = () => null, mode = 'loudness', targets = {}, ceiling = -1, maxBoost = 12 } = {}) {
-    return tracks.map(({ item, trackId, side }) => {
+    return tracks.map(({ item, trackId, side, unconverted }) => {
       const category = categoryOf(trackId) ?? item.category ?? null;
       const base = { trackId, name: item.name, category, lufs: null, peakDb: null, gain: 0, limit: null };
       if (category === 'refs') return { ...base, skip: 'reference' };
-      const levels = StemLogic.levelsFor(item.levels, item.action, side ?? null);
+      const levels = StemLogic.levelsFor(item.levels, unconverted ? 'keep' : item.action, side ?? null);
       if (!levels) return { ...base, skip: 'unmeasured' };
       const out = { ...base, lufs: levels.lufs, peakDb: levels.peakDb };
       if (!Number.isFinite(mode === 'peak' ? levels.peakDb : levels.lufs)) return { ...out, skip: 'silent' };
@@ -440,9 +440,10 @@ const StemImport = {
           await session.deleteTracks([track.id]);
           done.push({ item, trackId: made.id });
         } catch (error) {
-          // The unconverted track LUNA made is still there, so nothing is lost.
-          done.push({ item, trackId: track.id });
-          failed.push({ item, error, kept: true }); // the track is in, just not converted
+          // The unconverted track LUNA made is still there, so nothing is lost. It plays the
+          // original file (the first of a pair), so gain staging measures that, not the conversion.
+          done.push({ item, trackId: track.id, unconverted: true, ...(item.kind === 'pair' ? { side: 'left' } : {}) });
+          failed.push({ item, error, kept: true, trackId: track.id }); // the track is in, just not converted
           onEvent({ type: 'failed', item, error });
         }
       }

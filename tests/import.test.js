@@ -193,6 +193,20 @@ describe('LUNA import', () => {
   }, 30000);
 });
 
+describe('LUNA import of a stem already converted once', () => {
+  it('still swaps in the mono track', async () => {
+    const { engine, session } = await connected();
+    const items = (await I.analyze(Object.keys(FILES), { read })).filter((i) => i.name === 'Lead Vox');
+    await I.run(session, items, { method: 'direct', read, startTick: 0 }); // Auto Sort's own import first
+    await engine.settled();
+    session.importFile = async () => { await session.newTrack({ name: 'Audio', stemFormat: 'stereo' }); };
+    const { tracks, failed } = await I.run(session, items, { method: 'luna', read, startTick: 0, quietMs: 200, maxMs: 3000, colorChange: false, isDetected: () => true });
+    await engine.settled();
+    expect(failed.map((f) => String(f.error?.message ?? f.error))).toEqual([]);
+    expect(session.tracks.byId(tracks[0].trackId).stemFormat.value).toBe('mono');
+  }, 30000);
+});
+
 describe('direct import clips', () => {
   it("ask for the clip's length to follow time", async () => {
     const { engine, session } = await connected();
@@ -252,6 +266,15 @@ describe('gain staging', () => {
     expect(sets.filter((x) => x.endsWith('/controls/gain/value'))).toHaveLength(4);
     expect(sets.filter((x) => x.endsWith('/real_value') || /\/clips\/[^/]+\/gain$/.test(x))).toEqual([]);
   }, 30000);
+
+  it('measures a stem whose convert failed as the file it stayed', () => {
+    const levels = S.levelStats(S.decode(LEVELS['/stems/Lead Vox.wav'])); // fake stereo
+    const item = { name: 'Lead Vox', action: 'sum', levels };
+    const [converted, kept] = I.gainPlan([{ item, trackId: 'a' }, { item, trackId: 'b', unconverted: true }], { categoryOf: () => 'vocals', targets: T });
+    // Played as stereo it reads 3 LU louder than its mono sum, so it gets 3 dB less.
+    expect(kept.lufs - converted.lufs).toBeCloseTo(3.01, 1);
+    expect(converted.gain - kept.gain).toBeCloseTo(3, 0);
+  });
 
   it("skips a file that couldn't be measured", () => {
     const fake = (name, lufs, peakDb, category = 'drums') => ({ item: { name, category, action: 'keep', levels: {} }, trackId: name, side: null, _l: { lufs, peakDb } });
