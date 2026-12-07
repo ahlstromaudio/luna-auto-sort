@@ -5,7 +5,7 @@ template folders, or folders it creates. It is built with Universal Audio's LUNA
 (UAUniverse, `@uaudio/luna-builder-sdk` 3.1.2 Update 2). It's for Connor's own mixing and mastering
 work in LUNA, and the goal is something close to Forte's fMusic import flow.
 
-Current version: **0.5.0, complete** (2026-12-03; manifest says 0.5.0). Plan: `AUTO-SORT-0.5-SPEC.md`.
+Current version: **0.6.0** (released 2026-12-07; manifest says 0.6.0). Before that 0.5.0 (2026-12-03). Plan: `AUTO-SORT-0.5-SPEC.md`.
 **All six milestones are built**; 1 to 5 are verified in real LUNA:
 - Milestone 1: SDK re-vendored, manifest, `prefs.js`, "Show LUNA's instrument labels". Its LUNA checks ran, and the results are under "LUNA's analysis, as measured".
 - Milestone 2: LUNA's detection in classification and auto-sort, with clear names winning over LUNA.
@@ -30,12 +30,12 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
 **Built 2026-12-04 (after the UI restyle):** late arrivals among a folder's stems, tempo and key after a sort (Ask/Always/Never), gain staging on import (Auto Sort's own BS.1770 measurement, not LUNA's `loudness` analysis, so no LUNA check was needed first). See "How it works" and Verify items 23 to 25.
 
 **Next (planned with Connor, 2026-12-04)**, in order (2 to 4 now built):
-1. **Release 0.6.0**: bump manifest and package.json, History entry, new screenshot, `ua-builder pack`, GitHub release with the `.lunaaddon`. Small, and it gives the job application a current download.
+1. ~~Release 0.6.0~~ Done 2026-12-07.
 2. **Gain staging on import** (ideas 1 and 11). Step one is a LUNA check: a Troubleshooting button that prints each file's `loudness` analysis (fact 205, untyped, `readRaw()`), run on real stems to see its fields and scale. Then: a target per category (peak or loudness), clip gain set on import and New Mix, one undo step, a before/after list, off by default.
 3. **Late arrivals placed among a folder's tracks**: a stem sorted into a folder that already has tracks goes next to its match (a late "Snare 2" after the snares), using the same order rules, without moving the tracks already there.
 4. **Apply tempo and key after a sort** (Ask / Always / Never), from the 0.5 spec; New Mix already does it.
 5. Smaller, any time: MIDI import (`.mid` through `session.importPath()`), a "Silent" folder to park empty stems.
-`screenshot.png` still shows 0.5 and the old yellow look (the UI was restyled with UA's LUNA UI kit on 2026-12-04, not yet checked in real LUNA) (made from `tests/fixtures/screenshot.js`; the command is in its first lines).
+`screenshot.png` shows 0.6's LUNA look (remade 2026-12-07 from `tests/fixtures/screenshot.js`; the command is in its first lines).
 
 ## First-time setup (Claude Code, do this before anything else)
 
@@ -394,6 +394,7 @@ Use the `verify-add-on` skill. In order:
 - **0.2**: Presets with rules into existing template folders, nested paths, "Build from this session's folders", preset remembered in the session.
 - **0.3**: Multi-select and batch edits, two-way selection sync with LUNA, saved categories, recoloring on category change, tracks take their folder's color, list grouped by destination, auto-sort waits for detection, American spelling.
 - **0.4**: Stem importer (stereo/mono checks, L/R pairs, LUNA-import route with convert swap), dedicated Settings tab, collapsible folders, "Select folder's tracks", deepest folder wins.
+- **0.6** (2026-12-07): the look restyled with UA's LUNA UI kit. Gain staging on import and New Mix (Auto Sort's own BS.1770 loudness or peak, clip gain control, one undo step). Late stems placed among a folder's stems; track order and song sections inside folders. Tempo and key after a sort (Ask pop-up with the Song controls, Always, Never). Learning keywords from corrections; re-sorted tracks leave their old folder's group. Reference mixes into a muted Reference folder. Import checks: no audio, duplicates, sample rates, "Don't import". One switch each for gain staging and name cleanup, which also cover stems imported later (artist and song saved in the session). Presets attached to New Mix templates, one preset menu, a Default star that lights up.
 - **0.5** (2026-12-03): SDK 3.1.2 Update 2; settings and presets in LUNA's preferences (`prefs.js`, migrated from `localStorage`). LUNA's instrument detection in classification and auto-sort (track label or file analysis, clear names win, "LUNA: X" hint), detection on the direct route, which is now the default. Song bar: tempo and key estimated from LUNA's analysis, Detect key (Detect Chords with the ruler put back), Apply that keeps stems at their own speed and place in time. New Mix tab: session from a mix template, stems imported, sorted into the template's folders (preset built from them when it has none), tempo and key, saved, with Continue after a failed step and a missing-stem report. A LUNA group per folder, and name cleanup (Tracks tab review list, on import, on New Mix). Troubleshooting: LUNA's instrument labels, and Inspect with clips.
 
 ## Ideas not built yet

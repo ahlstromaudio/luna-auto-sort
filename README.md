@@ -15,9 +15,15 @@ It can also start a whole mix from your template (**New Mix**), import stems wit
 mono checks (**Import**), estimate and set the song's tempo and key (**Song**), make a LUNA
 group per folder, and clean up stem names.
 
-**New in 0.5:** LUNA's instrument detection, the New Mix tab, the Song bar (tempo and key),
-groups per folder, name cleanup, and settings kept in LUNA's preferences instead of the
-window's storage (moved over the first time 0.5 opens).
+**New in 0.6:** gain staging on import (clip gain per instrument, measured as loudness or
+peak), late stems placed next to their match inside a folder, track order and song sections
+inside folders, a tempo and key pop-up after a sort (Ask, Always or Never), keywords learned
+from your corrections, reference mixes into a muted folder, import checks (no audio,
+duplicates, sample rates, "Don't import"), sorting presets attached to New Mix templates, and
+LUNA's own look (UA's LUNA UI kit).
+
+**0.5** brought LUNA's instrument detection, the New Mix tab, the Song bar, groups per folder,
+name cleanup, and settings kept in LUNA's preferences.
 
 ## Install in LUNA
 

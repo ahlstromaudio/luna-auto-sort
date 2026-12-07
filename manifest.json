@@ -2,7 +2,7 @@
     "package_name": "Auto Sort",
     "id": "com.ahlstromaudio.auto_sort",
     "title": "Auto Sort",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "sdk_version": "3.1.2",
     "min_luna_version": "3.1.2",
     "engines": [
@@ -21,7 +21,7 @@
     "width": 760,
     "height": 560,
     "manufacturer": "Ahlstrom Audio",
-    "description": "Starts a mix from your template in one go, or imports stems into any session: checks for fake stereo, merges L/R pairs, then sorts every track into your template's folders using LUNA's instrument detection, track names and colors. Estimates the song's tempo and key from LUNA's analysis and sets them without stretching your stems. Optional groups per folder and name cleanup.",
+    "description": "Starts a mix from your template in one go, or imports stems into any session: checks for fake stereo, merges L/R pairs, then sorts every track into your template's folders using LUNA's instrument detection, track names and colors. Estimates the song's tempo and key from LUNA's analysis and sets them without stretching your stems. Puts late stems next to their match, sets clip gain per instrument, files reference mixes into a muted folder, flags silent stems, duplicates and odd sample rates, and learns keywords from your corrections. Optional groups per folder and name cleanup.",
     "categories": [
         "Workflow",
         "Session Management",
