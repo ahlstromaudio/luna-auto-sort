@@ -1095,7 +1095,7 @@ async function gainStage(tracks = lastImportTracks, onStatus = importStatus) {
   const plan = StemImport.gainPlan(live, { categoryOf: (id) => saved[id] ?? cats[id] ?? null, mode: g.mode, targets: gainTargets(g.mode), ceiling: g.ceiling, maxBoost: g.maxBoost });
   for (const p of plan) p.name = session.tracks.byId(p.trackId)?.name.value || p.name;
   try {
-    const { clips, missed } = await StemImport.applyGain(session, plan);
+    const { clips, missed } = await StemImport.applyGain(session, plan, { raw: luna.raw });
     // Tracks whose clips never showed keep their gain at 0: list them, not as done.
     for (const p of plan) if (!p.skip && missed.includes(p.name)) p.skip = 'no clips';
     return { plan, mode: g.mode, changed: clips, missed };

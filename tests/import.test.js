@@ -243,9 +243,14 @@ describe('gain staging', () => {
     expect(engine.transactions).toEqual(['begin', 'commit']);
     expect(n).toBe(4);
     expect(missed).toEqual([]);
-    const gainOf = (id) => session.playlistFor(session.tracks.byId(id)).clips.items[0].gain.value;
+    // LUNA plays the clip's gain control, so that's what gets written (its `value`, never
+    // `real_value`: LUNA crashed on that inside a transaction).
+    const gainOf = (id) => engine.value(`${session.playlistFor(session.tracks.byId(id)).clips.items[0].path}/controls/gain`, 'value');
     expect(gainOf(by('Kick')[0].trackId)).toBe(3);
     expect(gainOf(by('Gtr')[1].trackId) ?? 0).toBe(0);
+    const sets = engine.requests.filter((r) => r.verb === 'set').map((r) => r.path);
+    expect(sets.filter((x) => x.endsWith('/controls/gain/value'))).toHaveLength(4);
+    expect(sets.filter((x) => x.endsWith('/real_value') || /\/clips\/[^/]+\/gain$/.test(x))).toEqual([]);
   }, 30000);
 
   it("skips a file that couldn't be measured", () => {
@@ -276,7 +281,7 @@ describe('gain staging on a session open for a while', () => {
     const r = await I.applyGain(session, plan, { waitMs: 3000 });
     await engine.settled();
     expect(r).toEqual({ clips: 1, missed: [] });
-    expect(real(session.tracks.byId(tracks[0].trackId)).clips.items[0].gain.value).toBe(-4);
+    expect(engine.value(`${real(session.tracks.byId(tracks[0].trackId)).clips.items[0].path}/controls/gain`, 'value')).toBe(-4);
   }, 30000);
 
   it('names a track whose clips never show, and sets nothing for it', async () => {

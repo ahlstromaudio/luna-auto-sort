@@ -190,8 +190,16 @@ const StemImport = {
    * Set the clip gain of every clip on each planned track, as one undo step ("Auto Sort: gain
    * staging"). -> { clips: how many clips changed, missed: [names of tracks whose clips couldn't
    * be found] }.
+   *
+   * LUNA plays and shows the clip's gain **control** (`<clip>/controls/gain`), not the clip's
+   * `gain` field. Measured on LUNA 3.1.2 (2026-12-07): writing `gain` changed only that field on
+   * clips imported into a session open for a while (the control stayed at 0 dB), so gain
+   * staging seemed to do nothing. Writing the control's `value` sets both. Never write its
+   * `real_value` here: LUNA answers `invalid_object` to that outside a transaction, and
+   * **crashed** on the SDK's touch-bracketed `real_value` write inside one. `raw` is the
+   * connection's raw port (`luna.raw`).
    */
-  async applyGain(session, plan, { waitMs = 8000 } = {}) {
+  async applyGain(session, plan, { waitMs = 8000, raw = session.client?.raw } = {}) {
     const todo = [];
     const missed = [];
     for (const p of plan) {
@@ -202,7 +210,7 @@ const StemImport = {
     }
     if (todo.length) {
       await session.transaction('Auto Sort: gain staging', async () => {
-        for (const [c, db] of todo) await c.gain.set(db);
+        for (const [c, db] of todo) await raw.set(`${c.path}/controls/gain/value`, db);
       });
     }
     return { clips: todo.length, missed };
