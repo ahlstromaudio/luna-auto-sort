@@ -38,6 +38,23 @@ Download `luna-auto-sort.lunaaddon` from the [latest release](https://github.com
 and double-click it, or from a clone of this repository run `npx ua-builder install`.
 Open it from LUNA's **Add Ons** menu.
 
+## Getting started
+
+The first time it opens, Session Prep walks you through the window in a one-minute tour. Press
+**?** at the top right (or Settings > Help) to take it again. Then:
+
+1. **Teach it your folders.** Open a session made from your mix template, go to **Presets**, and
+   press **Build from this session's folders**: your template's folder names (Drums, Bass,
+   Lead Vox, BGVs...) become the rules. No template yet? The Default preset makes its own
+   folders as it sorts.
+2. **Start a mix** on the **New Mix** tab: pick the template, type the artist and song, choose
+   the stems, press **Create mix**. Or bring stems into a session that's already open with the
+   **Import** tab.
+3. **Check the Tracks tab.** Fix anything sorted wrong; Session Prep can learn a keyword from your
+   fix. Turn on **Auto-sort new tracks** to sort stems you add later, even with LUNA's own import.
+4. **Optional, in Settings:** gain staging (clip gain per instrument), name cleanup, a LUNA group
+   per folder, and tempo and key after a sort.
+
 ## New Mix tab
 
 Starts a mix in one go: a new session from your mix template, with the stems imported,
@@ -325,9 +342,10 @@ The importer's tempo-aware clip placement follows the approach in Audioplanet's
 [Import/Export](https://github.com/audioplanet/luna-import-export) add-on (MIT), and its
 deepest-folder-wins rule order was their idea too.
 
-Tests: `npm test` runs 234 tests against the SDK's mock LUNA engine. How it was built, what was
-measured in real LUNA and the decisions along the way are in [CLAUDE.md](CLAUDE.md); the plan
-for 0.5 is [AUTO-SORT-0.5-SPEC.md](AUTO-SORT-0.5-SPEC.md).
+Tests: `npm test` runs 261 tests against the SDK's mock LUNA engine. `npm run pack` makes the
+`.lunaaddon` with only the files the Add On runs on. How it was built, what was measured in real
+LUNA and the decisions along the way are in [CLAUDE.md](CLAUDE.md); the plan for 0.5 is
+[docs/AUTO-SORT-0.5-SPEC.md](docs/AUTO-SORT-0.5-SPEC.md).
 
 ## License
 

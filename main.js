@@ -36,6 +36,7 @@ function loadSettings() {
     keepChords: false,
     // Gain staging on import (off by default): see GAIN_DEFAULTS.
     gain: null,
+    tutorialSeen: false, // the first-run tour (tutorial.js) was shown
     songAfterSort: 'ask', // after a sort: 'ask' | 'always' | 'never' (New Mix has its own)
     // New Mix (0.5)
     newMix: {},
@@ -2233,7 +2234,24 @@ function bindGroupAndNameControls() {
   $('cleanWords').onchange = () => { settings.cleanWords = $('cleanWords').value; saveSettings(); renderCleanPanel(); };
 }
 
+let tourRunner = null;
+/** The first-run tour (tutorial.js); `?` and Settings > Help start it again. */
+function tour() {
+  tourRunner ??= Tutorial.create({
+    showTab,
+    onDone: () => {
+      if (!settings.tutorialSeen) {
+        settings.tutorialSeen = true;
+        saveSettings();
+      }
+    },
+  });
+  return tourRunner;
+}
+
 function bindControls() {
+  $('help').onclick = () => tour().start();
+  $('replayTour').onclick = () => tour().start();
   $('tab-sort').onclick = () => showTab('sort');
   $('tab-presets').onclick = () => showTab('presets');
   $('sort').onclick = () => sortNow();
@@ -2347,6 +2365,7 @@ async function connect() {
   Luna.bindShortcuts(luna);
   await loadPreferences();
   bindControls(); // show what preferences held
+  if (!settings.tutorialSeen) tour().start(); // first open (preferences say whether it's been shown)
   await luna.sessions.ready();
   luna.sessions.focused.onChange(bindSession);
   luna.status.onChange(() => {

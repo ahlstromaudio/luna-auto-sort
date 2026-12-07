@@ -13,9 +13,10 @@
     <button id="sort" class="primary">Sort</button>
     <label>Preset <select id="preset"></select></label>
     <span id="remembered"></span>
-    <label><input type="checkbox" id="auto"> Auto-sort new tracks</label>
+    <label id="autoLabel"><input type="checkbox" id="auto"> Auto-sort new tracks</label>
     <span id="autoStatus"></span>
     <div id="status">connecting…</div>
+    <button id="help" title="Take the tour" aria-label="Take the tour">?</button>
   </header>
   <nav class="tabbar">
     <div class="tabs" role="group" aria-label="Views"><button id="tab-newmix" aria-pressed="false">New Mix</button><button id="tab-sort" class="on" aria-pressed="true">Tracks</button><button id="tab-import" aria-pressed="false">Import</button><button id="tab-presets" aria-pressed="false">Presets</button><button id="tab-settings" aria-pressed="false">Settings</button></div>
@@ -227,6 +228,12 @@
         <button id="clearColors">Clear learned colors</button>
       </div>
 
+      <h3>Help</h3>
+      <div class="row">
+        <button id="replayTour">Take the tour again</button>
+        <span class="note">A one-minute walk through the window. The ? button at the top starts it too.</span>
+      </div>
+
       <h3>Troubleshooting</h3>
       <div class="row">
         <button id="inspect" title="Show every property LUNA keeps on the selected tracks and their clips">Inspect selected tracks</button>
@@ -282,6 +289,7 @@
   <script src="newmix.js"></script>
   <script src="stems.js"></script>
   <script src="importer.js"></script>
+  <script src="tutorial.js"></script>
   <script src="main.js"></script>
   <div id="busy" hidden role="status" aria-live="polite">
     <div class="card">

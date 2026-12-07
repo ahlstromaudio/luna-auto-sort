@@ -8,7 +8,7 @@ template folders, or folders it creates. It is built with Universal Audio's LUNA
 (UAUniverse, `@uaudio/luna-builder-sdk` 3.1.2 Update 2). It's for Connor's own mixing and mastering
 work in LUNA, and the goal is something close to Forte's fMusic import flow.
 
-Current version: **0.6.2** (released 2026-12-07; manifest says 0.6.2). 0.6.0 and 0.6.1 the same day. Before that 0.5.0 (2026-12-03). Plan: `AUTO-SORT-0.5-SPEC.md`.
+Current version: **0.6.2** (released 2026-12-07; manifest says 0.6.2). 0.6.0 and 0.6.1 the same day. Before that 0.5.0 (2026-12-03). Plan: `docs/AUTO-SORT-0.5-SPEC.md`.
 **All six milestones are built**; 1 to 5 are verified in real LUNA:
 - Milestone 1: SDK re-vendored, manifest, `prefs.js`, "Show LUNA's instrument labels". Its LUNA checks ran, and the results are under "LUNA's analysis, as measured".
 - Milestone 2: LUNA's detection in classification and auto-sort, with clear names winning over LUNA.
@@ -59,13 +59,13 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 259 passing
+   npm test                                  # expect 261 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
 3. **Install into LUNA** with `npx ua-builder install` (it links this folder into LUNA's
    Add Ons folder, so edits show after reopening the window), or double-click a `.lunaaddon`
-   made with `npx ua-builder pack`.
+   made with `npm run pack`.
 
 The SDK docs to read are in the SDK repo: `docs/QUICKSTART.md`, `docs/RECIPES.md`,
 `docs/MANIFEST.md`, and `docs/EVIDENCE.md` (what's verified against real LUNA; cite it).
@@ -77,7 +77,7 @@ npm test                         # vitest against Luna.MockEngine; no LUNA neede
 npx ua-builder serve             # http://localhost:8790/  (?engine=mock to run without LUNA)
 npx ua-builder probe "http://localhost:8790/" --mock tests/fixtures/template.js \
   --wait "<js expr>" --expr "<js expr>" --screenshot out.png   # headless check of the page
-npx ua-builder pack              # -> luna-auto-sort.lunaaddon
+npm run pack                     # -> luna-auto-sort.lunaaddon, only the shipping files (scripts/pack.mjs; plain `ua-builder pack` would also ship CLAUDE.md, docs/, scripts/)
 npx ua-builder install           # into LUNA
 ```
 
@@ -101,6 +101,8 @@ the way LUNA would color them. `tests/fixtures/arrivals.js` adds grey tracks tha
 | `stems.js` | `StemLogic`, pure JS: WAV/AIFF decode, stereo verdicts, conversions, L/R pairing, WAV encode |
 | `importer.js` | `StemImport`: finds and reads files through LUNA, analyzes them, imports via LUNA's import or directly, swaps converted tracks in |
 | `main.js` | The window: tabs Tracks / Import / Presets / Settings, selection, batch edits, auto-sort, settings |
+| `tutorial.js` | `Tutorial`: the first-run tour (2026-12-07, Connor asked): `STEPS` (target id, tab, title, text; tested against index.html) and `create({ showTab, onDone })`, an overlay with a ring around each target and Back / Next / Skip (Escape, arrow keys). Shown once (`settings.tutorialSeen`, saved when it ends either way); the ? button in the header and Settings > Help > "Take the tour again" replay it. The dim layer is its own `.tour-shade` element: a background on `#tour` itself didn't paint in the probe's screenshots |
+| `scripts/pack.mjs` | `npm run pack`: copies the shipping files (its `SHIP` list: add a new script file there) into a temp folder named `luna-auto-sort` and runs `ua-builder pack --no-vendor` on it |
 | `index.html` | Layout; links `vendor/ui-kit/luna-list-tokens.css`, then `style.css` |
 | `style.css` | The look (2026-12-04): UA's LUNA UI kit, style `luna`, "List window with columns" tokens. Action blue `#375468` for buttons and selection, kit grays, Helvetica Bold 11 px, 26 px rows, 14 px chips; amber `#FFBB00` only for readouts (Song bar tempo and key); yellow only in the icon (Connor chose "Full LUNA look"). Forms (Settings, New Mix, Presets), dialogs (busy, notice) and the Song bar have no kit pattern and reuse the tokens. Status colors `--ok`/`--warn`/`--err` are ours |
 | `vendor/ui-kit/` | The kit's `luna-list-tokens.css` unchanged, with its Apache LICENSE and NOTICE |
@@ -111,6 +113,7 @@ the way LUNA would color them. `tests/fixtures/arrivals.js` adds grey tracks tha
 | `tests/analysis.test.js` | Files by track, instrument-label report, tracker, song inputs (fixture `tests/fixtures/analysis.js`) |
 | `tests/song.test.js` | Keys and signatures (all 24), chord parsing, key and tempo estimates on the measured LUNA data |
 | `tests/newmix.test.js` | Name patterns, template order, missing-stem check, full runs (success, options off, a failed step) |
+| `tests/tutorial.test.js` | Every tour step points at an element and view in index.html; the replay buttons exist |
 | `tests/song-session.test.js` | Apply with stems kept at their own speed and in time, a user's stretch left alone, tempo changes left alone, Detect Chords with the ruler restored, song memory |
 
 Scripts are classic `<script>` tags that set globals (`AddOnPrefs`, `AddOnLogic`,
