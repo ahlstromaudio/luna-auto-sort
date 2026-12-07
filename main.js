@@ -686,7 +686,30 @@ function startTicking() {
     detector.remove(ids);
     $('autoStatus').textContent = st.timedOut ? `Sorted after ${settings.maxSec} s; ${plural(st.total - st.detected, 'track')} LUNA never finished with` : '';
     await sortNow({ ids, reason: 'auto' });
+    if (gainSettings().enabled) await gainStageArrivals(ids);
   }, 400);
+}
+
+/**
+ * Gain staging for stems that came in through LUNA (File > Import, a drag onto the timeline)
+ * and were auto-sorted: measured from the session's copy of each file, then set like an
+ * import's. Only tracks whose clips use a file; template aux tracks and the like are left.
+ */
+async function gainStageArrivals(ids) {
+  const stems = ids.filter((id) => session?.tracks.byId(id) && (tracker?.hasFiles?.(id) ?? true));
+  if (!stems.length) return;
+  const status = (text) => { $('autoStatus').textContent = text; };
+  status(`Measuring ${plural(stems.length, 'stem')} for clip gain`);
+  try {
+    const measured = await StemImport.measureTracks(session, stems, { read: (path) => StemImport.read(luna, path) });
+    const g = await gainStage(measured, status);
+    if (g?.error) say(`Couldn't set clip gain: ${g.error}`, 'warn');
+    warnAfterImport({ gain: g });
+  } catch (e) {
+    say(`Couldn't set clip gain: ${e.message}`, 'warn');
+  } finally {
+    status('');
+  }
 }
 function stopTicking() {
   clearInterval(tick);
@@ -1092,8 +1115,16 @@ const gainTargets = (mode = gainSettings().mode) => ({ ...StemLogic.GAIN_TARGETS
  */
 async function gainStage(tracks = lastImportTracks, onStatus = importStatus) {
   const g = gainSettings();
-  const live = (tracks ?? []).filter((t) => session?.tracks.byId(t.trackId));
+  let live = (tracks ?? []).filter((t) => session?.tracks.byId(t.trackId));
   if (!live.length) return null;
+  // Stems Auto Sort couldn't decode (MP3s) are measured from the session's copy, which LUNA
+  // keeps as WAV.
+  const unread = live.filter((t) => !t.item?.levels && !t.side);
+  if (unread.length) {
+    onStatus(`Measuring ${plural(unread.length, 'stem')} from the session's copy`);
+    const again = new Map((await StemImport.measureTracks(session, unread.map((t) => t.trackId), { read: (path) => StemImport.read(luna, path) }).catch(() => [])).map((m) => [m.trackId, m]));
+    live = live.map((t) => (again.get(t.trackId)?.item.levels ? { ...t, item: { ...t.item, levels: again.get(t.trackId).item.levels, action: 'keep' } } : t));
+  }
   onStatus('Setting clip gain');
   const cats = songCategories();
   const plan = StemImport.gainPlan(live, { categoryOf: (id) => saved[id] ?? cats[id] ?? null, mode: g.mode, targets: gainTargets(g.mode), ceiling: g.ceiling, maxBoost: g.maxBoost });

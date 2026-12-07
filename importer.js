@@ -187,6 +187,36 @@ const StemImport = {
   },
 
   /**
+   * Measure tracks that came in without Auto Sort's importer (LUNA's File > Import, a drag onto
+   * the timeline), from the session's own copy of each file (`<package>/audio/<uid>.wav`,
+   * `session.sourcePath`, EVIDENCE fact 239), which LUNA serves to an Add On like any audio
+   * file. -> [{ item: { name, levels, action: 'keep' }, trackId, skip? }] for gainPlan; a
+   * track whose clips use several files (a comp) or none is left unmeasured (`levels: null`).
+   * `read(path)` -> bytes.
+   */
+  async measureTracks(session, trackIds, { read, waitMs = 8000 } = {}) {
+    const sources = await session.loadSources?.().catch(() => null);
+    const out = [];
+    for (const trackId of trackIds) {
+      const track = session.tracks.byId(trackId);
+      const item = { name: track?.name.value ?? trackId, levels: null, action: 'keep' };
+      out.push({ item, trackId });
+      const clips = await StemImport.clipsOn(session, trackId, { waitMs });
+      const uids = [...new Set(clips.map((c) => c.sourceUid?.value).filter(Boolean))];
+      if (uids.length !== 1) continue;
+      if (sources && !sources.byId(uids[0])) await sources.reload?.().catch(() => {});
+      const path = session.sourcePath?.(uids[0]) ?? (await sources?.byId(uids[0])?.filePath?.().catch(() => undefined));
+      if (!path) continue;
+      try {
+        item.levels = StemLogic.levelStats(StemLogic.decode(await read(path)));
+      } catch (e) {
+        item.error = e.message;
+      }
+    }
+    return out;
+  },
+
+  /**
    * Set the clip gain of every clip on each planned track, as one undo step ("Auto Sort: gain
    * staging"). -> { clips: how many clips changed, missed: [names of tracks whose clips couldn't
    * be found] }.

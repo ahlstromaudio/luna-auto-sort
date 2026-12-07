@@ -266,6 +266,9 @@ describe('gain staging', () => {
 });
 
 describe('gain staging on a session open for a while', () => {
+  const KICK = wav([sine(N, 997, 0.1)]); // -23 LUFS
+  const readL = async () => KICK;
+  const T = { drums: -20, other: -22 };
   it("re-reads a playlist list that doesn't know the new track's playlist yet", async () => {
     const { engine, session } = await connected();
     const items = await I.analyze(['/stems/Kick.wav'], { read });
@@ -282,6 +285,30 @@ describe('gain staging on a session open for a while', () => {
     await engine.settled();
     expect(r).toEqual({ clips: 1, missed: [] });
     expect(engine.value(`${real(session.tracks.byId(tracks[0].trackId)).clips.items[0].path}/controls/gain`, 'value')).toBe(-4);
+  }, 30000);
+
+  it("measures a stem that came in without Auto Sort, from the session's copy of its file", async () => {
+    const { engine, session } = await connected();
+    const items = await I.analyze(['/stems/Kick.wav'], { read: readL });
+    // Stands in for LUNA's own import: the track is there, Auto Sort's analysis is not.
+    const { tracks } = await I.run(session, items, { method: 'direct', read: readL, startTick: 0 });
+    await engine.settled();
+    const asked = [];
+    const measured = await I.measureTracks(session, [tracks[0].trackId], { read: async (path) => { asked.push(path); return readL('/stems/Kick.wav'); }, waitMs: 3000 });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/\/audio\/[0-9a-z_]+\.wav$/i);
+    const plan = I.gainPlan(measured, { categoryOf: () => 'drums', targets: T });
+    expect(plan[0]).toMatchObject({ gain: 3, limit: null }); // -23 -> -20 LUFS, as on import
+  }, 30000);
+
+  it('leaves a track with no file unmeasured', async () => {
+    const { engine, session } = await connected();
+    await session.newTrack({ name: 'Aux' });
+    await engine.settled();
+    const t = session.tracks.items.find((x) => x.name.value === 'Aux');
+    const [m] = await I.measureTracks(session, [t.id], { read: async () => { throw new Error('no read expected'); }, waitMs: 300 });
+    expect(m.item.levels).toBe(null);
+    expect(I.gainPlan([m], { targets: T })[0].skip).toBe('unmeasured');
   }, 30000);
 
   it('names a track whose clips never show, and sets nothing for it', async () => {
