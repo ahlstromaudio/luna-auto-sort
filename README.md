@@ -63,7 +63,9 @@ a missing stem stands out.
 Off by default (Settings > **Gain staging**; New Mix's checkbox is the same switch). Auto Sort measures every
 WAV and AIFF as it comes in, as it will sound in the session (a fake stereo file after its sum
 to mono, each side of a pair kept as two monos alone), and after the sort sets each stem's clip
-gain so it meets its category's target:
+gain so it meets its category's target. Stems you bring in with LUNA's own import or a drag
+onto the timeline get it too once auto-sort sorts them, measured from the session's copy of
+the file (as are MP3s):
 
 - **Loudness** (default): integrated LUFS by ITU BS.1770, the number a loudness meter shows.
   Targets start at −20 LUFS for drums, bass and vocals, −22 for guitars, keys, synths and
@@ -207,7 +209,9 @@ show what LUNA's detection and analysis hold for each track, as text to copy.
   session New Mix made),
   and all-caps or all-lower names put in title case (BGV, DBL, OH and the like stay in capitals).
   Untick any you want to keep, then Rename. It works on the selected tracks, or all of them.
-  Imported stems are cleaned up automatically (one switch in Settings and on New Mix). New Mix
+  Imported stems are cleaned up automatically (one switch in Settings and on New Mix), also
+  stems you bring in with LUNA's own import or a drag onto the timeline, when auto-sort sorts
+  them. New Mix
   saves the song and artist in the session, so stems you import later are cleaned the same way.
   Each rename is its own undo step.
 

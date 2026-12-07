@@ -685,6 +685,13 @@ function startTicking() {
     const ids = [...detector.pending.keys()];
     detector.remove(ids);
     $('autoStatus').textContent = st.timedOut ? `Sorted after ${settings.maxSec} s; ${plural(st.total - st.detected, 'track')} LUNA never finished with` : '';
+    // Stems LUNA brought in get the same name cleanup as Auto Sort's imports, before the sort
+    // reads their names. Only tracks whose clips use a file: a template's aux tracks keep theirs.
+    if (settings.cleanOnImport) {
+      const stems = ids.filter((id) => session?.tracks.byId(id) && (tracker?.hasFiles?.(id) ?? true));
+      if (stems.length) await cleanImported(stems, {}, (t) => { $('autoStatus').textContent = t; }).catch(() => {});
+      $('autoStatus').textContent = '';
+    }
     await sortNow({ ids, reason: 'auto' });
     if (gainSettings().enabled) await gainStageArrivals(ids);
   }, 400);
@@ -1139,6 +1146,20 @@ async function gainStage(tracks = lastImportTracks, onStatus = importStatus) {
   }
 }
 
+/**
+ * Name cleanup for just-imported stems (`clean`: { artist?, song? }, else the ones New Mix
+ * saved in this session), the same for Auto Sort's imports and stems LUNA brought in.
+ */
+async function cleanImported(ids, clean = {}, onStatus = importStatus) {
+  const info = await L().mixInfo(session).catch(() => ({ artist: '', song: '' }));
+  const ctx = { ...cleanContext(), ...clean, artist: clean.artist || info.artist, song: clean.song || info.song };
+  const changes = L().nameChanges(session, ids, ctx);
+  if (!changes.length) return 0;
+  onStatus(`Cleaning up ${plural(changes.length, 'name')}`);
+  await L().renameTracks(session, changes).catch((e) => say(`Couldn't rename every stem: ${e.message}`, 'warn'));
+  return changes.length;
+}
+
 async function importStems(items, { onStatus = importStatus, clean = settings.cleanOnImport ? {} : null } = {}) {
   const startTick = settings.placeAt === 'playhead' ? (session.transport.playStart.value ?? 0) : 0;
   const { tracks, failed } = await StemImport.run(session, items, {
@@ -1160,16 +1181,7 @@ async function importStems(items, { onStatus = importStatus, clean = settings.cl
   });
   const ids = [...new Set(tracks.map((t) => t.trackId))].filter((id) => session.tracks.byId(id));
   // Names are tidied before LUNA's detection and the sort read them.
-  if (clean) {
-    // The artist and song New Mix saved in this session, so later stems lose them too.
-    const info = await L().mixInfo(session).catch(() => ({ artist: '', song: '' }));
-    const ctx = { ...cleanContext(), ...clean, artist: clean.artist || info.artist, song: clean.song || info.song };
-    const changes = L().nameChanges(session, ids, ctx);
-    if (changes.length) {
-      onStatus(`Cleaning up ${plural(changes.length, 'name')}`);
-      await L().renameTracks(session, changes).catch((e) => say(`Couldn't rename every stem: ${e.message}`, 'warn'));
-    }
-  }
+  if (clean) await cleanImported(ids, clean, onStatus);
   const silent = StemImport.silentTracks(tracks)
     .filter((x) => session.tracks.byId(x.trackId))
     .map((x) => ({ ...x, name: session.tracks.byId(x.trackId).name.value || x.name }));
