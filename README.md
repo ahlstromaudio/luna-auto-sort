@@ -22,6 +22,9 @@ from your corrections, reference mixes into a muted folder, import checks (no au
 duplicates, sample rates, "Don't import"), sorting presets attached to New Mix templates, and
 LUNA's own look (UA's LUNA UI kit).
 
+**0.6.1:** stems you bring in with LUNA's own import or a drag onto the timeline get the same
+name cleanup and clip gain when auto-sort sorts them, and MP3 stems get clip gain too.
+
 **0.5** brought LUNA's instrument detection, the New Mix tab, the Song bar, groups per folder,
 name cleanup, and settings kept in LUNA's preferences.
 
