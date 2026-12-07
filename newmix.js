@@ -42,6 +42,22 @@
     return sorted.find((t) => t.uid === defaultUid) ?? (sorted.filter((t) => t.tagged).length === 1 ? sorted.find((t) => t.tagged) : null) ?? sorted[0] ?? null;
   }
 
+  /** The preset attached to a template, if it still exists (`names`: the presets' names). */
+  function attachedPreset(byTemplate, uid, names) {
+    const name = uid ? byTemplate?.[uid] : null;
+    return name && names.includes(name) ? name : null;
+  }
+
+  /** `byTemplate` with every template attached to preset `from` moved to `to` (null: detached). */
+  function renameAttached(byTemplate, from, to) {
+    const out = {};
+    for (const [uid, name] of Object.entries(byTemplate ?? {})) {
+      if (name !== from) out[uid] = name;
+      else if (to) out[uid] = to;
+    }
+    return out;
+  }
+
   /**
    * The session's innermost folders (none inside them), where stems are meant to land, as
    * folder ids. Ids, not paths: right after a session loads its folders' names may not be read
@@ -325,5 +341,5 @@
     return out.join(' ');
   }
 
-  globalThis.NewMix = { TAG, DEFAULT_PATTERN, formatName, sortTemplates, pickTemplate, leafFolders, emptyFolders, STEPS, createSession, loadSession, readySession, run, summary };
+  globalThis.NewMix = { TAG, DEFAULT_PATTERN, formatName, sortTemplates, pickTemplate, attachedPreset, renameAttached, leafFolders, emptyFolders, STEPS, createSession, loadSession, readySession, run, summary };
 })();

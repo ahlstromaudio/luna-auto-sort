@@ -40,6 +40,21 @@ describe('templates', () => {
   });
 });
 
+describe('presets attached to templates', () => {
+  it('gives a template its preset only while that preset exists', () => {
+    const by = { t1: 'Mix', t2: 'Gone' };
+    expect(N.attachedPreset(by, 't1', ['Mix', 'Default'])).toBe('Mix');
+    expect(N.attachedPreset(by, 't2', ['Mix', 'Default'])).toBe(null);
+    expect(N.attachedPreset(by, 't3', ['Mix'])).toBe(null);
+    expect(N.attachedPreset(undefined, 't1', ['Mix'])).toBe(null);
+  });
+  it('follows a rename and drops a deleted preset', () => {
+    const by = { t1: 'Mix', t2: 'Other', t3: 'Mix' };
+    expect(N.renameAttached(by, 'Mix', 'Mix 2')).toEqual({ t1: 'Mix 2', t2: 'Other', t3: 'Mix 2' });
+    expect(N.renameAttached(by, 'Mix', null)).toEqual({ t2: 'Other' });
+  });
+});
+
 describe('missing-stem check', () => {
   it('lists the innermost template folders that got no tracks', async () => {
     await import('./fixtures/template.js');

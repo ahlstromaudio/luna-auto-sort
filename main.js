@@ -121,6 +121,7 @@ function renderPresetPicker() {
     sel.innerHTML = settings.presets.map((p) => `<option>${esc(p.name)}</option>`).join('');
     sel.value = activePreset().name;
   }
+  renderNmPreset();
 }
 
 async function choosePreset(name, { remember = true } = {}) {
@@ -780,7 +781,9 @@ function bindPresetControls() {
     const p = activePreset();
     const name = $('presetName').value.trim();
     if (!name || name === p.name) return;
+    const was = p.name;
     p.name = uniqueName(name);
+    nm().presetByTemplate = NewMix.renameAttached(nm().presetByTemplate, was, p.name);
     choosePreset(p.name);
     $('presetName').value = '';
   };
@@ -792,6 +795,7 @@ function bindPresetControls() {
       setTimeout(() => { $('deletePreset').dataset.armed = ''; $('deletePreset').textContent = 'Delete'; }, 3000);
       return;
     }
+    nm().presetByTemplate = NewMix.renameAttached(nm().presetByTemplate, activePreset().name, null);
     settings.presets = settings.presets.filter((p) => p !== activePreset());
     $('deletePreset').dataset.armed = '';
     $('deletePreset').textContent = 'Delete';
@@ -1608,8 +1612,14 @@ function renderSongButtons() {
 
 // ---- New Mix ---------------------------------------------------------------------------------
 
-const NM_DEFAULTS = { groups: false, pattern: NewMix.DEFAULT_PATTERN, version: 'Mix', defaultTemplate: null, lastDir: null, dirByArtist: {}, presetByTemplate: {}, preset: '', song: 'always', saveOpen: true, saveWhenDone: true };
-const nm = () => (settings.newMix = { ...NM_DEFAULTS, ...(settings.newMix ?? {}) });
+const NM_DEFAULTS = { groups: false, pattern: NewMix.DEFAULT_PATTERN, version: 'Mix', defaultTemplate: null, lastDir: null, dirByArtist: {}, presetByTemplate: {}, song: 'always', saveOpen: true, saveWhenDone: true };
+// One object, filled in with defaults in place: a fresh copy per call lost writes like
+// `nm().x = nm().x ? …` (the left side's copy was replaced by the right side's).
+const nm = () => {
+  const o = (settings.newMix ??= {});
+  for (const [k, v] of Object.entries(NM_DEFAULTS)) if (!(k in o)) o[k] = structuredClone(v);
+  return o;
+};
 let nmTemplates = [];
 let nmDir = null; // chosen folder for this mix; null = LUNA's default
 let nmDirTouched = false; // the user picked a folder by hand for this mix
@@ -1637,7 +1647,7 @@ async function loadTemplates() {
     for (const t of rows) {
       const o = document.createElement('option');
       o.value = t.uid;
-      o.textContent = `${t.isDefault ? '★ ' : ''}${t.name}`;
+      o.textContent = `${t.uid === nm().defaultTemplate ? '★ ' : ''}${t.name}`;
       g.appendChild(o);
     }
     sel.appendChild(g);
@@ -1646,7 +1656,47 @@ async function loadTemplates() {
   group(nmTemplates.some((t) => t.tagged) ? 'Other templates' : 'Templates', nmTemplates.filter((t) => !t.tagged));
   const pick = nmTemplates.find((t) => t.uid === keep) ?? NewMix.pickTemplate(nmTemplates, nm().defaultTemplate);
   if (pick) sel.value = pick.uid;
+  if (sel.value !== keep) templatePicked();
   renderNewMix();
+}
+
+const presetNames = () => settings.presets.map((p) => p.name);
+const nmAttached = (uid = $('nmTemplate')?.value) => NewMix.attachedPreset(nm().presetByTemplate, uid, presetNames());
+
+/** A template was picked: its attached preset becomes the active one (the header's too). */
+function templatePicked() {
+  const name = nmAttached();
+  if (name && name !== settings.active) choosePreset(name, { remember: false });
+}
+
+/** Attach a preset to a template (null: detach), so picking the template picks the preset. */
+function attachPreset(uid, name) {
+  if (!uid) return;
+  const by = { ...(nm().presetByTemplate ?? {}) };
+  if (name) by[uid] = name;
+  else delete by[uid];
+  nm().presetByTemplate = by;
+  saveSettings();
+}
+
+/**
+ * New Mix's preset menu shows the active preset, the same as the header's, when the template
+ * has one attached; with none attached, "Build from its folders" until one is picked.
+ */
+function renderNmPreset() {
+  const sel = $('nmPreset');
+  if (!sel || !settings) return;
+  const uid = $('nmTemplate').value;
+  const attached = nmAttached(uid);
+  sel.innerHTML = `<option value="__build">Build one from the template's folders</option>` + settings.presets.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
+  sel.value = attached ? settings.active : '__build';
+  $('nmPresetNote').textContent = !uid
+    ? ''
+    : !attached
+      ? "This template has no preset yet. Pick one to attach it, or Create mix builds one from the template's folders and attaches that."
+      : attached === settings.active
+        ? 'Attached to this template: picking the template picks this preset.'
+        : `Create mix uses ${settings.active} and attaches it to this template (now ${attached}).`;
 }
 
 function guessDir() {
@@ -1658,7 +1708,11 @@ function guessDir() {
 function renderNewMix() {
   if (!$('nmPreview')) return;
   const t = nmTemplates.find((x) => x.uid === $('nmTemplate').value);
-  $('nmStar').textContent = t?.isDefault ? '★ Default' : '☆ Default';
+  const isDefault = !!t && nm().defaultTemplate === t.uid;
+  $('nmStar').textContent = isDefault ? '★ Default' : '☆ Default';
+  $('nmStar').classList.toggle('on', isDefault);
+  $('nmStar').setAttribute('aria-pressed', String(isDefault));
+  $('nmStar').title = isDefault ? 'This template is preselected every time. Click to stop.' : 'Preselect this template every time';
   $('nmTag').disabled = !t || t.tagged;
   $('nmTag').textContent = t?.tagged ? 'Tagged for Auto Sort' : 'Use with Auto Sort';
   const name = nmName();
@@ -1669,10 +1723,7 @@ function renderNewMix() {
   const conv = importItems.filter(StemImport.converts).length;
   $('nmStems').textContent = importItems.length ? `${plural(n, 'stem')}${conv ? `, ${conv} to convert` : ''}${checkCounts(StemImport.markChecks(importItems))}` : 'none chosen';
   $('nmReview').disabled = !importItems.length;
-  const presets = $('nmPreset');
-  const want = nm().preset;
-  presets.innerHTML = `<option value="">The template's preset (else built from its folders)</option>` + settings.presets.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
-  presets.value = settings.presets.some((p) => p.name === want) ? want : '';
+  renderNmPreset();
   const why = nmStopped ? '' : !t ? 'Pick a template.' : !name ? 'Give the song a name.' : !n ? 'Choose stems.' : '';
   $('nmCreate').disabled = newMixRunning || !!why || !luna;
   // After a stop, the button carries on from the failed step; making a second session takes Start over.
@@ -1746,34 +1797,30 @@ async function newMixSong(mode, onStatus) {
 }
 
 /**
- * The preset New Mix sorts with: the one picked on the tab; else the one saved in the
- * template; else the one built from this template before; else one built now from the
- * template's folders (and remembered for the template), so stems land in its folders rather
- * than new ones. -> a note for the step list.
+ * The preset New Mix sorts with: the one attached to the template (New Mix's preset menu);
+ * else the one saved in the template's session; else one built now from the template's
+ * folders, so stems land in its folders rather than new ones. The last two get attached to
+ * the template. -> a note for the step list.
  */
-async function newMixPreset(s, template, opts) {
-  if (opts.preset && settings.presets.some((p) => p.name === opts.preset)) {
-    await choosePreset(opts.preset, { remember: true });
-    return `Preset "${opts.preset}"`;
+async function newMixPreset(s, template) {
+  const attached = nmAttached(template.uid);
+  if (attached) {
+    await choosePreset(attached, { remember: true });
+    return `Preset "${attached}", attached to the template`;
   }
   const saved = await L().rememberedPreset(s).catch(() => null);
   if (saved && settings.presets.some((p) => p.name === saved)) {
     await choosePreset(saved, { remember: false });
-    return `Preset "${saved}", saved in the template`;
-  }
-  const byTemplate = opts.presetByTemplate?.[template.uid];
-  if (byTemplate && settings.presets.some((p) => p.name === byTemplate)) {
-    await choosePreset(byTemplate, { remember: true });
-    return `Preset "${byTemplate}", built from this template's folders before`;
+    attachPreset(template.uid, saved);
+    return `Preset "${saved}", saved in the template (now attached to it)`;
   }
   await s.buses.membersReady?.();
   const { preset, unmatched } = L().presetFromSession(s, template.name);
   if (!preset.rules.length) return `No folder names to build a preset from; using "${settings.active}"`;
   const p = addPreset(preset);
   await choosePreset(p.name, { remember: true });
-  opts.presetByTemplate = { ...(opts.presetByTemplate ?? {}), [template.uid]: p.name };
-  saveSettings();
-  return `Built preset "${p.name}" from the template's folders (${plural(p.rules.length, 'rule')}${unmatched.length ? `; no rule for ${unmatched.join(', ')}` : ''})`;
+  attachPreset(template.uid, p.name);
+  return `Built preset "${p.name}" from the template's folders and attached it (${plural(p.rules.length, 'rule')}${unmatched.length ? `; no rule for ${unmatched.join(', ')}` : ''})`;
 }
 
 async function createMix() {
@@ -1783,6 +1830,8 @@ async function createMix() {
   const name = resume?.report.name ?? nmName();
   if (!t || !name || (!toImport().length && !resume)) return renderNewMix();
   const opts = nm();
+  // What the preset menu shows is what the mix uses: an attached template takes the active preset.
+  if (!resume && nmAttached(t.uid)) attachPreset(t.uid, settings.active);
   newMixRunning = true;
   $('nmReport').hidden = true;
   working({ title: resume ? `Continuing "${name}"` : `Creating "${name}"` });
@@ -1798,7 +1847,7 @@ async function createMix() {
       onStep: renderSteps,
       bind: async (s) => {
         await waitForBind(s);
-        return newMixPreset(s, t, opts);
+        return newMixPreset(s, t);
       },
       importStems: async () => {
         // Saved in the new session, so stems imported later are cleaned the same way.
@@ -1949,12 +1998,13 @@ function bindNewMixControls() {
   $('nmPattern').oninput = () => { nm().pattern = $('nmPattern').value || NewMix.DEFAULT_PATTERN; saveSettings(); renderNewMix(); };
   if (!$('nmVersion').value) $('nmVersion').value = o.version;
   for (const id of ['nmArtist', 'nmSong', 'nmVersion']) $(id).oninput = () => { guessDir(); renderNewMix(); };
-  $('nmTemplate').onchange = renderNewMix;
+  $('nmTemplate').onchange = () => { templatePicked(); renderNewMix(); };
   $('nmReload').onclick = loadTemplates;
   $('nmStar').onclick = () => {
     const uid = $('nmTemplate').value;
     nm().defaultTemplate = nm().defaultTemplate === uid ? null : uid;
     saveSettings();
+    renderNewMix(); // light up (or not) at once
     loadTemplates();
   };
   $('nmTag').onclick = async () => {
@@ -1978,7 +2028,12 @@ function bindNewMixControls() {
   $('nmChooseFolder').onclick = () => choosePaths('folder');
   $('nmChooseFiles').onclick = () => choosePaths('files');
   $('nmReview').onclick = () => showTab('import');
-  $('nmPreset').onchange = () => { nm().preset = $('nmPreset').value; saveSettings(); };
+  $('nmPreset').onchange = () => {
+    const v = $('nmPreset').value;
+    attachPreset($('nmTemplate').value, v === '__build' ? null : v);
+    if (v !== '__build') choosePreset(v, { remember: false });
+    else renderNmPreset();
+  };
   $('nmSongMode').value = o.song;
   $('nmSongMode').onchange = () => { nm().song = $('nmSongMode').value; saveSettings(); };
   for (const [id, key] of [['nmGroups', 'groups'], ['nmSaveOpen', 'saveOpen'], ['nmSaveWhenDone', 'saveWhenDone']]) {

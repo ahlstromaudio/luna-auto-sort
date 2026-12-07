@@ -111,7 +111,8 @@
       </div>
 
       <h3>Options</h3>
-      <label>Preset <select id="nmPreset"></select></label>
+      <label>Preset <select id="nmPreset" title="The same preset as the menu at the top. Picking one here attaches it to the template."></select></label>
+      <div class="note" id="nmPresetNote"></div>
       <label>Tempo and key <select id="nmSongMode"><option value="always">set them from the stems</option><option value="ask">estimate, then let me check and apply</option><option value="never">leave the template's</option></select></label>
       <label><input type="checkbox" id="nmClean"> Clean up stem names, also removing the artist and song (the same switch as Settings, so stems imported later get the same cleanup)</label>
       <label><input type="checkbox" id="nmGroups"> Make a LUNA group for each folder that gets stems</label>

@@ -31,14 +31,18 @@ Starts a mix in one go: a new session from your mix template, with the stems imp
 sorted into the template's folders, the tempo and key set, and the session saved.
 
 1. **Template**: your templates, with the ones tagged for Auto Sort first. "Use with Auto Sort"
-   tags one; "☆ Default" preselects it every time.
+   tags one; "☆ Default" preselects it every time (it lights up, "★ Default", while the
+   chosen template is the default). Each template can have a **sorting preset attached**:
+   picking the template switches the preset (the menu at the top too).
 2. **Name**: Artist, Song, Version. The session name follows the pattern (default
    `{artist} - {song} ({version})`); a part left empty drops out with its separator.
 3. **Where**: a folder for the session, remembered per artist. Otherwise LUNA's default.
 4. **Stems**: choose a folder or files. They're checked for fake stereo as on the Import tab;
    "Review on the Import tab" lets you change how each comes in.
-5. **Options**: the preset (default: the one saved in the template; if it has none, Auto Sort
-   builds one from the template's folders the first time and reuses it), tempo and key (set them,
+5. **Options**: the preset, the same one as the menu at the top. Picking one here attaches it
+   to the template. A template with none attached shows "Build one from the template's
+   folders": Create mix uses the preset saved in the template, else builds one from its
+   folders, and attaches it, so next time it's picked with the template. Tempo and key (set them,
    estimate and let you check, or leave the template's), save the open session first, save
    the new one when done.
 

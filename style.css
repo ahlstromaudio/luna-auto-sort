@@ -68,6 +68,9 @@ button.primary {
   color: #fff;
 }
 button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+/* A toggle that is on (New Mix's Default star). */
+button.on { background: var(--action); border-color: var(--action-stroke); color: #fff; }
+button.on:hover:not(:disabled) { filter: brightness(1.12); color: #fff; }
 button:disabled, select:disabled, input:disabled, textarea:disabled { opacity: .4; cursor: default; }
 
 select {

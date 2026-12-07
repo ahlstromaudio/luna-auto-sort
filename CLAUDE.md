@@ -56,7 +56,7 @@ Milestone 2 is **verified in real LUNA** (Connor, 2026-12-02).
    mkdir -p ../sdk && git clone https://github.com/uaudio-labs/luna-builder-sdk.git ../sdk/luna-builder-sdk
    (cd ../sdk/luna-builder-sdk && npm ci)   # its prepare script builds dist/ and the CLI
    npm install
-   npm test                                  # expect 252 passing
+   npm test                                  # expect 254 passing
    ```
    If the SDK lives elsewhere, change the `file:` path in `package.json`. The add-on itself
    runs from `vendor/luna.global.js`, not npm.
@@ -233,7 +233,8 @@ HTML-dropped `File`s (browser only) have no path, so they are always uploaded.
   - Synth names: `dx7`, `jupiter`, `serum`, `sylenth`, `omnisphere`, `ob-x`, `op-1`, `virus`, `minimoog`.
 - **Working overlay** (`working()` in main.js, `#busy` in index.html): covers the window during New Mix, Import and Detect key, with the step, elapsed time and a detail line; New Mix's create and bind steps add a note that LUNA may look frozen. `createMix` now resets its running flag in `finally`, so a thrown error can't leave the button dead.
 - **Continue**: a stopped run is kept (`nmStopped`); the button becomes "Continue from <step>", and `run({ resume })` skips done steps and reuses `state.sessionUid`, so a retried create only loads the copy already made. "Start over" forgets the stopped run. Name, template and folder are locked while a made session is pending.
-- **Preset**: the one picked on the tab; else the one saved in the template's session storage; else `settings.newMix.presetByTemplate[templateUid]`; else built now with `presetFromSession` from the template's folders (named after the template, remembered per template and in the new session). Only with no readable folder names does it fall back to the active preset.
+- **Preset attached to a template** (2026-12-07, Connor): `settings.newMix.presetByTemplate[templateUid]` (`NewMix.attachedPreset`, `renameAttached` keeps it right when a preset is renamed or deleted). New Mix's preset menu is the **same active preset as the header's menu**: picking a template switches the active preset to its attached one (`templatePicked`, `remember: false`, so the open session's saved preset isn't touched); picking in New Mix's menu attaches it; a template with none attached shows "Build one from the template's folders" (`__build`). Create mix: an attached template takes the active preset (what both menus show); else the preset saved in the template's session storage; else built now with `presetFromSession` (named after the template); the last two get attached. Only with no readable folder names does it fall back to the active preset. The old per-tab `newMix.preset` is gone.
+- **Default star** lights up (`button.on`, `aria-pressed`) while the chosen template is `newMix.defaultTemplate`. It never saved before 2026-12-07: `nm()` returned a fresh copy per call, so `nm().defaultTemplate = nm()…` wrote to a discarded object. `nm()` now fills in defaults in place.
 - Report: imported, sorted, unsorted names, failed stems, **template folders with no stems** (innermost folders noted by id before the import; names can be unread right after load), the song note.
 - `runImport` was split into `importStems` and `waitForDetection` for this; the Import tab uses them too.
 
