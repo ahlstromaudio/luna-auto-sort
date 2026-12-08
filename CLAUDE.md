@@ -1,6 +1,6 @@
 # Session Prep (formerly Auto Sort): LUNA Add On
 
-**Renamed 2026-12-07** (Connor) from Auto Sort to Session Prep, for the UA Discord showcase: every name a user sees (manifest `package_name` and `title`, window, buttons, messages, undo step names such as "Session Prep: gain staging", README). **Kept on purpose:** the id `com.ahlstromaudio.auto_sort` (settings, presets, the preferences context and every session's storage contexts are keyed by it; changing it would lose them), the template tag `auto-sort`, the `autosort.v2` storage keys, the folder and package name `luna-auto-sort`, the GitHub repo name, and the feature name "auto-sort" (sorting new tracks as they arrive). This file still says "Auto Sort" for the add-on in its history and notes.
+**Renamed 2026-12-07** (Connor) from Auto Sort to Session Prep, for the UA Discord showcase: every name a user sees (manifest `package_name` and `title`, window, buttons, messages, undo step names such as "Session Prep: gain staging", README). **Kept on purpose:** the id `com.ahlstromaudio.auto_sort` (settings, presets, the preferences context and every session's storage contexts are keyed by it; changing it would lose them), the template tag `auto-sort`, the `autosort.v2` storage keys, the local folder name `luna-auto-sort`, and the feature name "auto-sort" (sorting new tracks as they arrive). This file still says "Auto Sort" for the add-on in its history and notes. **Also renamed the same day:** the GitHub repo, now `ahlstromaudio/session-prep` (GitHub forwards the old `luna-auto-sort` links; LUNA's in-app showcase lists a GitHub package as `<owner>.<repo>`, fact 128), and the download, now `session-prep.lunaaddon`. The file name never decided the installed folder: LUNA names it from `package_name` (MANIFEST.md); the 0.7.0 update replaced the old "Auto Sort" folder (only "Session Prep" was left in the Add Ons folder).
 
 
 Auto Sort imports stems into a LUNA session and sorts tracks into folders: Connor's mix
@@ -77,7 +77,7 @@ npm test                         # vitest against Luna.MockEngine; no LUNA neede
 npx ua-builder serve             # http://localhost:8790/  (?engine=mock to run without LUNA)
 npx ua-builder probe "http://localhost:8790/" --mock tests/fixtures/template.js \
   --wait "<js expr>" --expr "<js expr>" --screenshot out.png   # headless check of the page
-npm run pack                     # -> luna-auto-sort.lunaaddon, only the shipping files (scripts/pack.mjs; plain `ua-builder pack` would also ship CLAUDE.md, docs/, scripts/)
+npm run pack                     # -> session-prep.lunaaddon, only the shipping files (scripts/pack.mjs; plain `ua-builder pack` would also ship CLAUDE.md, docs/, scripts/)
 npx ua-builder install           # into LUNA
 ```
 
@@ -102,7 +102,7 @@ the way LUNA would color them. `tests/fixtures/arrivals.js` adds grey tracks tha
 | `importer.js` | `StemImport`: finds and reads files through LUNA, analyzes them, imports via LUNA's import or directly, swaps converted tracks in |
 | `main.js` | The window: tabs Tracks / Import / Presets / Settings, selection, batch edits, auto-sort, settings |
 | `tutorial.js` | `Tutorial`: the first-run tour (2026-12-07, Connor asked): `STEPS` (target id, tab, title, text; tested against index.html) and `create({ showTab, onDone })`, an overlay with a ring around each target and Back / Next / Skip (Escape, arrow keys). Shown once (`settings.tutorialSeen`, saved when it ends either way); the ? button in the header and Settings > Help > "Take the tour again" replay it. The dim layer is its own `.tour-shade` element: a background on `#tour` itself didn't paint in the probe's screenshots |
-| `scripts/pack.mjs` | `npm run pack`: copies the shipping files (its `SHIP` list: add a new script file there) into a temp folder named `luna-auto-sort` and runs `ua-builder pack --no-vendor` on it |
+| `scripts/pack.mjs` | `npm run pack`: copies the shipping files (its `SHIP` list: add a new script file there) into a temp folder named `session-prep` and runs `ua-builder pack --no-vendor` on it |
 | `index.html` | Layout; links `vendor/ui-kit/luna-list-tokens.css`, then `style.css` |
 | `style.css` | The look (2026-12-04): UA's LUNA UI kit, style `luna`, "List window with columns" tokens. Action blue `#375468` for buttons and selection, kit grays, Helvetica Bold 11 px, 26 px rows, 14 px chips; amber `#FFBB00` only for readouts (Song bar tempo and key); yellow only in the icon (Connor chose "Full LUNA look"). Forms (Settings, New Mix, Presets), dialogs (busy, notice) and the Song bar have no kit pattern and reuse the tokens. Status colors `--ok`/`--warn`/`--err` are ours |
 | `vendor/ui-kit/` | The kit's `luna-list-tokens.css` unchanged, with its Apache LICENSE and NOTICE |

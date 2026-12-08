@@ -1,10 +1,10 @@
-// Packs only what the Add On runs on into luna-auto-sort.lunaaddon: `npm run pack`.
+// Packs only what the Add On runs on into session-prep.lunaaddon: `npm run pack`.
 // `ua-builder pack` zips the whole folder (less tests, node_modules, dotfiles), which would
 // ship the developer notes (CLAUDE.md), docs/, scripts/ and package files to every user.
 // This copies the shipping files into a temporary folder of the same name and packs that.
 import { cpSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
@@ -15,13 +15,15 @@ const SHIP = [
   'vendor',
 ];
 const work = mkdtempSync(join(tmpdir(), 'session-prep-'));
-const dir = join(work, basename(root)); // LUNA installs the folder under this name
+// LUNA names the installed folder from the manifest's package_name ("Session Prep"), not this.
+const NAME = 'session-prep';
+const dir = join(work, NAME);
 mkdirSync(dir);
 try {
   for (const f of SHIP) cpSync(join(root, f), join(dir, f), { recursive: true });
   const cli = join(root, 'node_modules', '.bin', 'ua-builder');
   // --no-vendor: vendor/ was copied as it is in the repo (refresh it with a plain pack first if needed).
-  execFileSync(cli, ['pack', dir, '--no-vendor', '--out', join(root, `${basename(root)}.lunaaddon`)], { stdio: 'inherit' });
+  execFileSync(cli, ['pack', dir, '--no-vendor', '--out', join(root, `${NAME}.lunaaddon`)], { stdio: 'inherit' });
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

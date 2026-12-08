@@ -38,7 +38,7 @@ name cleanup, and settings kept in LUNA's preferences.
 
 ## Install in LUNA
 
-Download `luna-auto-sort.lunaaddon` from the [latest release](https://github.com/ahlstromaudio/luna-auto-sort/releases/latest)
+Download `session-prep.lunaaddon` from the [latest release](https://github.com/ahlstromaudio/session-prep/releases/latest)
 and double-click it, or from a clone of this repository run `npx ua-builder install`.
 Open it from LUNA's **Add Ons** menu.
 
