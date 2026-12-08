@@ -8,7 +8,7 @@ template folders, or folders it creates. It is built with Universal Audio's LUNA
 (UAUniverse, `@uaudio/luna-builder-sdk` 3.1.2 Update 2). It's for Connor's own mixing and mastering
 work in LUNA, and the goal is something close to Forte's fMusic import flow.
 
-Current version: **0.6.2** (released 2026-12-07; manifest says 0.6.2). 0.6.0 and 0.6.1 the same day. Before that 0.5.0 (2026-12-03). Plan: `docs/AUTO-SORT-0.5-SPEC.md`.
+Current version: **0.7.0** (released 2026-12-07; manifest says 0.7.0), the first as Session Prep. 0.6.0 to 0.6.2 the same day. Before that 0.5.0 (2026-12-03). Plan: `docs/AUTO-SORT-0.5-SPEC.md`.
 **All six milestones are built**; 1 to 5 are verified in real LUNA:
 - Milestone 1: SDK re-vendored, manifest, `prefs.js`, "Show LUNA's instrument labels". Its LUNA checks ran, and the results are under "LUNA's analysis, as measured".
 - Milestone 2: LUNA's detection in classification and auto-sort, with clear names winning over LUNA.
@@ -403,6 +403,7 @@ Use the `verify-add-on` skill. In order:
 - **0.2**: Presets with rules into existing template folders, nested paths, "Build from this session's folders", preset remembered in the session.
 - **0.3**: Multi-select and batch edits, two-way selection sync with LUNA, saved categories, recoloring on category change, tracks take their folder's color, list grouped by destination, auto-sort waits for detection, American spelling.
 - **0.4**: Stem importer (stereo/mono checks, L/R pairs, LUNA-import route with convert swap), dedicated Settings tab, collapsible folders, "Select folder's tracks", deepest folder wins.
+- **0.7.0** (2026-12-07): renamed Session Prep (id unchanged). First-run tour with replay (? button, Settings > Help). The download holds only the shipping files (`npm run pack`). README Getting started. Troubleshooting folded away.
 - **0.6.2** (2026-12-07): fake-stereo or one-sided stems from LUNA's own import are offered Convert to mono in the pop-up after auto-sort; a stem whose convert fails on the Import tab is gain staged as the file it stayed and named in the pop-up.
 - **0.6.1** (2026-12-07): stems brought in by LUNA (File > Import, a timeline drag) get name cleanup before auto-sort sorts them, and clip gain after, measured from the session's copy of the file; MP3 stems get clip gain the same way.
 - **0.6** (2026-12-07): the look restyled with UA's LUNA UI kit. Gain staging on import and New Mix (Auto Sort's own BS.1770 loudness or peak, clip gain control, one undo step). Late stems placed among a folder's stems; track order and song sections inside folders. Tempo and key after a sort (Ask pop-up with the Song controls, Always, Never). Learning keywords from corrections; re-sorted tracks leave their old folder's group. Reference mixes into a muted Reference folder. Import checks: no audio, duplicates, sample rates, "Don't import". One switch each for gain staging and name cleanup, which also cover stems imported later (artist and song saved in the session). Presets attached to New Mix templates, one preset menu, a Default star that lights up.

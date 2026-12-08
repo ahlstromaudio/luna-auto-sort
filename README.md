@@ -16,6 +16,10 @@ It can also start a whole mix from your template (**New Mix**), import stems wit
 mono checks (**Import**), estimate and set the song's tempo and key (**Song**), make a LUNA
 group per folder, and clean up stem names.
 
+**New in 0.7:** Auto Sort is now **Session Prep** (an update keeps everything), with a one-minute
+tour the first time it opens (replay it with **?**), a Getting started guide below, and a
+smaller download.
+
 **New in 0.6:** gain staging on import (clip gain per instrument, measured as loudness or
 peak), late stems placed next to their match inside a folder, track order and song sections
 inside folders, a tempo and key pop-up after a sort (Ask, Always or Never), keywords learned

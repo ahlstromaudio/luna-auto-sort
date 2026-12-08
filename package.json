@@ -1,7 +1,7 @@
 {
   "name": "luna_auto_sort",
   "private": true,
-  "version": "0.6.2",
+  "version": "0.7.0",
   "type": "module",
   "description": "Session Prep: a LUNA Add On that imports stems and sorts tracks into template folders",
   "scripts": {

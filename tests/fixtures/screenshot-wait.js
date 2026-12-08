@@ -1,5 +1,8 @@
 (async () => {
   if (typeof session === 'undefined' || !session || displayOrder.length < 9) return false;
+  /* The first-run tour opens once preferences load; the screenshot shows the window without it. */
+  if (document.getElementById('tour')) { tour().stop(); return false; }
+  if (!settings.tutorialSeen) return false;
   if (!window.__s) {
     window.__s = 1;
     await session.buses.membersReady?.();
