@@ -259,6 +259,7 @@ HTML-dropped `File`s (browser only) have no path, so they are always uploaded.
 - Moving a track into a folder makes LUNA reroute its main output to the nearest summing folder, or to master for a container. Custom routing is lost, so the README warns about it.
 - `session.storage.context(id)`: `load()`, `value(record, field)`, `add` for a new field, `set` for an existing one, `remove`.
 - Selection: read `session.context.selectionTracks`; write with `session.selectTimeline({ tracks })`.
+- Settings > Troubleshooting (Inspect, Show LUNA's instrument labels and the unknown-label mapping) is a closed `<details id="troubleshooting" class="fold">` since 2026-12-07 (Connor, for the release): kept for bug reports, out of a new user's way.
 - Raw escape hatch for unknown properties: `luna.raw.get(track.path, { properties: true, children: false, commands: false })`. Settings > Troubleshooting > "Inspect selected tracks" uses it.
 - Track colors are ARGB ints. Compare with `>>> 0`.
 - **Right after a session loads, its folders' names (and folder modes) may not be read yet.** Wait for `session.buses.membersReady()`, and note folders by id, not path, when the check comes later.

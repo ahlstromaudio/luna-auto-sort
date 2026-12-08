@@ -487,3 +487,21 @@ label.stack { flex-direction: column; align-items: stretch; gap: 4px; text-align
 #tour .tour-text { margin: 0 0 12px; font-weight: normal; line-height: 1.45; }
 #tour .row { display: flex; gap: 6px; align-items: center; }
 #tour .tour-gap { flex: 1; }
+
+/* Settings > Troubleshooting, folded away: a heading that opens it. */
+details.fold { margin: 16px 0 8px; }
+details.fold > summary {
+  cursor: pointer;
+  list-style: none;
+  padding-bottom: 5px;
+  margin-bottom: 8px;
+  font-size: var(--luna-list-tools-toggle-font-size);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--luna-list-color-text-header);
+  border-bottom: var(--luna-list-size-stroke) solid var(--band);
+}
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: '▸ '; }
+details.fold[open] > summary::before { content: '▾ '; }
+details.fold > summary:hover { color: var(--luna-list-tools-text-hover); }
