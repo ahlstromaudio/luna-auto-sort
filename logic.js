@@ -645,6 +645,31 @@ const AddOnLogic = {
     }
   },
 
+  /**
+   * Which template New Mix made this session from, for Group Manager (it applies the template's
+   * group preset): record `newMix`, fields `templateUid`, `templateName`, and `at` (ISO text),
+   * written last, once the run is over. A template saved from an earlier mix carries that mix's
+   * record, so starting one empties `at`.
+   */
+  async rememberTemplate(session, { uid, name = '' }) {
+    const store = await AddOnLogic.sessionStore(session);
+    const put = async (f, v) => {
+      const now = store.value('newMix', f).value;
+      if (now === undefined) await store.add('newMix', f, v);
+      else if (now !== v) await store.set('newMix', f, v);
+    };
+    await put('at', '');
+    await put('templateUid', String(uid));
+    await put('templateName', String(name ?? ''));
+  },
+
+  /** New Mix is over: stamp `at`, once per mix. */
+  async markMixDone(session, at = new Date().toISOString()) {
+    const store = await AddOnLogic.sessionStore(session);
+    const done = !Number.isNaN(Date.parse(store.value('newMix', 'at').value)); // anything else is "not yet"
+    if (store.value('newMix', 'templateUid').value && !done) await store.set('newMix', 'at', at);
+  },
+
   // ---- Planning and sorting -------------------------------------------------------------------
 
   /**

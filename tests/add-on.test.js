@@ -879,4 +879,23 @@ describe('the mix\'s artist and song, saved in the session', () => {
     expect(info).toEqual({ artist: 'Ahlstrom', song: 'Night Drive v2' });
     expect(logic.cleanName('Night Drive v2 - Snare 2_bounce.wav', info)).toBe('Snare 2');
   });
+
+  it('records the template, and when the mix is done, once per mix', async () => {
+    const engine = new Luna.MockEngine();
+    engine.addSession('abc', { name: 'Demo', tracks: ['t1'] });
+    await engine.settled();
+    const luna = await Luna.connect({ port_: engine.port() });
+    const session = await luna.session();
+    await session.ready();
+    const get = async (f) => (await logic.sessionStore(session)).value('newMix', f).value;
+    await logic.markMixDone(session, '2026-01-01T00:00:00Z'); // not a New Mix session: nothing
+    expect(await get('at')).toBeUndefined();
+    await logic.rememberTemplate(session, { uid: 'tpl1', name: 'Rock' });
+    expect([await get('templateUid'), await get('templateName'), await get('at')]).toEqual(['tpl1', 'Rock', '']);
+    await logic.markMixDone(session, '2026-01-01T00:00:00Z');
+    await logic.markMixDone(session, '2026-01-02T00:00:00Z');
+    expect(await get('at')).toBe('2026-01-01T00:00:00Z');
+    await logic.rememberTemplate(session, { uid: 'tpl2', name: 'Pop' }); // a template saved from that mix
+    expect([await get('templateUid'), await get('at')]).toEqual(['tpl2', '']);
+  });
 });

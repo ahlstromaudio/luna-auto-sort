@@ -1936,6 +1936,7 @@ async function createMix() {
       onStep: renderSteps,
       bind: async (s) => {
         await waitForBind(s);
+        await L().rememberTemplate(s, t).catch(() => {}); // for Group Manager's presets
         return newMixPreset(s, t);
       },
       importStems: async () => {
@@ -1966,6 +1967,8 @@ async function createMix() {
     status('');
     working(null);
   }
+  // Stems sorted and nothing more running: Group Manager may make the template's groups now.
+  if (result.session && result.steps?.find((x) => x.id === 'sort')?.status === 'done') await L().markMixDone(result.session).catch(() => {});
   // Remember where this artist's mixes go.
   if (result.session) {
     const artist = $('nmArtist').value.trim().toLowerCase();
